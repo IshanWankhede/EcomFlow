@@ -4,5 +4,7 @@ public enum PaymentStatus {
     PENDING,
     SUCCESS,
     FAILED,
-    REFUNDED
+    CANCELLED,
+    EXPIRED,
+    PAID_AFTER_CANCEL
 }

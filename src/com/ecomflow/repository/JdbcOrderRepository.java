@@ -12,6 +12,7 @@ import java.util.List;
 
 import com.ecomflow.enums.OrderStatus;
 import com.ecomflow.exceptions.DataAccessException;
+import com.ecomflow.model.Address;
 import com.ecomflow.model.Customer;
 import com.ecomflow.model.Order;
 import com.ecomflow.model.OrderItem;
@@ -71,8 +72,10 @@ public class JdbcOrderRepository implements OrderRepository {
     public boolean addOrder(Order order, Connection connection) {
         if (order == null) return false;
 
-        String insertOrder = "INSERT INTO orders (customer_id, total, status, placed_at) "
-                + "VALUES (?, ?, ?, ?) RETURNING order_id";
+        String insertOrder = "INSERT INTO orders "
+                + "(customer_id, total, status, placed_at, shipping_street, shipping_city, "
+                + "shipping_state, shipping_pincode, shipping_country) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING order_id";
         String insertItem = "INSERT INTO order_items "
                 + "(order_id, product_id, product_name, price_at_time, quantity) VALUES (?, ?, ?, ?, ?)";
         try {
@@ -90,6 +93,18 @@ public class JdbcOrderRepository implements OrderRepository {
                 }
                 statement.setString(3, order.getStatus().name());
                 statement.setTimestamp(4, Timestamp.valueOf(order.getPlacedAt()));
+                Address shippingAddress = order.getShippingAddress();
+                if (shippingAddress == null) {
+                    for (int parameterIndex = 5; parameterIndex <= 9; parameterIndex++) {
+                        statement.setNull(parameterIndex, Types.VARCHAR);
+                    }
+                } else {
+                    statement.setString(5, shippingAddress.getStreet());
+                    statement.setString(6, shippingAddress.getCity());
+                    statement.setString(7, shippingAddress.getState());
+                    statement.setString(8, shippingAddress.getPincode());
+                    statement.setString(9, shippingAddress.getCountry());
+                }
                 try (ResultSet result = statement.executeQuery()) {
                     if (!result.next()) {
                         throw new SQLException("Order insert returned no generated ID.");
@@ -126,7 +141,8 @@ public class JdbcOrderRepository implements OrderRepository {
 
     @Override
     public Order getOrderById(int orderId, Connection connection) {
-        String sql = "SELECT order_id, customer_id, total, status, placed_at "
+        String sql = "SELECT order_id, customer_id, total, status, placed_at, "
+                + "shipping_street, shipping_city, shipping_state, shipping_pincode, shipping_country "
                 + "FROM orders WHERE order_id = ? FOR UPDATE";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setInt(1, orderId);
@@ -203,7 +219,7 @@ public class JdbcOrderRepository implements OrderRepository {
         int customerId = result.getInt("customer_id");
         Customer customer = null;
         if (!result.wasNull()) {
-            User user = userRepository.getUserById(customerId, connection);
+            User user = userRepository.getUserByIdForOrder(customerId, connection);
             if (user instanceof Customer foundCustomer) {
                 customer = foundCustomer;
             }
@@ -220,13 +236,27 @@ public class JdbcOrderRepository implements OrderRepository {
             throw new SQLException("Unknown order status for order " + orderId + ".", e);
         }
         Timestamp placedAt = result.getTimestamp("placed_at");
+        Address shippingAddress = readShippingAddress(result);
         return new Order(
                 orderId,
                 customer,
                 loadItems(orderId, connection),
                 result.getBigDecimal("total").doubleValue(),
                 status,
-                placedAt == null ? null : placedAt.toLocalDateTime());
+                placedAt == null ? null : placedAt.toLocalDateTime(),
+                shippingAddress);
+    }
+
+    private Address readShippingAddress(ResultSet result) throws SQLException {
+        String street = result.getString("shipping_street");
+        String city = result.getString("shipping_city");
+        String state = result.getString("shipping_state");
+        String pincode = result.getString("shipping_pincode");
+        String country = result.getString("shipping_country");
+        if (street == null && city == null && state == null && pincode == null && country == null) {
+            return null;
+        }
+        return new Address(street, city, state, pincode, country);
     }
 
     private List<OrderItem> loadItems(int orderId, Connection connection) throws SQLException {

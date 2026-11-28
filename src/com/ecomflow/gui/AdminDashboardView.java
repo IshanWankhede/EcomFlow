@@ -1,6 +1,7 @@
 package com.ecomflow.gui;
 
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 
 import com.ecomflow.enums.OrderStatus;
@@ -313,7 +314,7 @@ public class AdminDashboardView {
         HBox numRow = new HBox(10);
         TextField priceField = new TextField("49.99");
         TextField stockField = new TextField("20");
-        VBox priceBox = new VBox(4, new Label("Price ($) *"), priceField);
+        VBox priceBox = new VBox(4, new Label("Price (₹) *"), priceField);
         VBox stockBox = new VBox(4, new Label("Stock *"), stockField);
         HBox.setHgrow(priceBox, Priority.ALWAYS);
         HBox.setHgrow(stockBox, Priority.ALWAYS);
@@ -393,7 +394,7 @@ public class AdminDashboardView {
             try {
                 pPrice = Double.parseDouble(priceField.getText().trim());
                 if (pPrice <= 0) {
-                    numErr.setText("Price must be greater than $0.00.");
+                    numErr.setText("Price must be greater than ₹0.00.");
                     numErr.setVisible(true);
                     if (!priceField.getStyleClass().contains("input-error")) priceField.getStyleClass().add("input-error");
                     hasError = true;
@@ -642,7 +643,10 @@ public class AdminDashboardView {
         updateStatusCol.setCellFactory(col -> new TableCell<>() {
             private final ComboBox<OrderStatus> statusCombo = new ComboBox<>();
             {
-                statusCombo.setItems(FXCollections.observableArrayList(OrderStatus.values()));
+                statusCombo.setItems(FXCollections.observableArrayList(
+                        Arrays.stream(OrderStatus.values())
+                                .filter(status -> status != OrderStatus.PAYMENT_PENDING)
+                                .toList()));
                 statusCombo.setOnAction(e -> {
                     Order order = getItem();
                     OrderStatus newStatus = statusCombo.getValue();

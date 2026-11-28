@@ -14,10 +14,23 @@ import com.ecomflow.model.Admin;
 import com.ecomflow.model.Customer;
 import com.ecomflow.model.User;
 import com.ecomflow.security.PasswordUtil;
+import com.ecomflow.service.CartService;
 
 public class JdbcUserRepository implements UserRepository {
     private static final String USER_COLUMNS =
             "user_id, role, name, email, password, phone, street, city, state, pincode, country";
+    private final CartService cartService;
+
+    public JdbcUserRepository() {
+        this(new CartService());
+    }
+
+    public JdbcUserRepository(CartService cartService) {
+        if (cartService == null) {
+            throw new IllegalArgumentException("CartService cannot be null.");
+        }
+        this.cartService = cartService;
+    }
 
     @Override
     public boolean addUser(User user) {
@@ -90,11 +103,20 @@ public class JdbcUserRepository implements UserRepository {
 
     @Override
     public User getUserById(int userId, Connection connection) {
+        return getUserById(userId, connection, true);
+    }
+
+    @Override
+    public User getUserByIdForOrder(int userId, Connection connection) {
+        return getUserById(userId, connection, false);
+    }
+
+    private User getUserById(int userId, Connection connection, boolean loadCart) {
         String sql = "SELECT " + USER_COLUMNS + " FROM users WHERE user_id = ?";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setInt(1, userId);
             try (ResultSet result = statement.executeQuery()) {
-                return result.next() ? mapRow(result) : null;
+                return result.next() ? mapRow(result, loadCart) : null;
             }
         } catch (SQLException e) {
             throw new DataAccessException("Could not get user: " + e.getMessage(), e);
@@ -181,7 +203,11 @@ public class JdbcUserRepository implements UserRepository {
         throw new IllegalArgumentException("Unsupported user subtype: " + user.getClass().getName());
     }
 
-    private static User mapRow(ResultSet result) throws SQLException {
+    private User mapRow(ResultSet result) throws SQLException {
+        return mapRow(result, true);
+    }
+
+    private User mapRow(ResultSet result, boolean loadCart) throws SQLException {
         int userId = result.getInt("user_id");
         String role = result.getString("role");
         String name = result.getString("name");
@@ -192,7 +218,7 @@ public class JdbcUserRepository implements UserRepository {
             throw new SQLException("User role is missing for user " + userId + ".");
         }
 
-        return switch (role) {
+        User user = switch (role) {
             case "CUSTOMER" -> new Customer(
                     userId,
                     name,
@@ -208,5 +234,9 @@ public class JdbcUserRepository implements UserRepository {
             case "ADMIN" -> new Admin(userId, name, email, password, phone);
             default -> throw new SQLException("Unsupported user role in database: " + role);
         };
+        if (loadCart && user instanceof Customer customer) {
+            cartService.loadCart(customer);
+        }
+        return user;
     }
 }

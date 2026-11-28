@@ -1,6 +1,7 @@
 package com.ecomflow.gui;
 
 import com.ecomflow.exceptions.InvalidLoginException;
+import com.ecomflow.model.Customer;
 import com.ecomflow.model.User;
 import com.ecomflow.service.AuthenticationService;
 
@@ -244,6 +245,13 @@ public class LoginView {
 
             try {
                 User user = authService.login(email, password);
+                if (user instanceof Customer customer
+                        && customer.getCart() != null
+                        && customer.getCart().consumeItemsAdjustedNotice()) {
+                    GuiUtils.showInfo(
+                            "Cart Updated",
+                            "Some cart quantities were adjusted because product availability changed.");
+                }
                 app.handleUserNavigation(user);
             } catch (InvalidLoginException ex) {
                 GuiUtils.showError("Authentication Failed", ex.getMessage());

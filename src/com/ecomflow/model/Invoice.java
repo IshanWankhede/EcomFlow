@@ -30,10 +30,11 @@ public class Invoice {
         
         if (order.getCustomer() != null) {
             sb.append(String.format("Customer     : %s (%s)%n", order.getCustomer().getName(), order.getCustomer().getEmail()));
-            if (order.getCustomer().getAddress() != null) {
-                sb.append(String.format("Ship To      : %s%n", order.getCustomer().getAddress().toString()));
-            }
         }
+        Address shippingAddress = order.getShippingAddress();
+        sb.append(String.format(
+                "Ship To      : %s%n",
+                shippingAddress != null ? shippingAddress : "Address unavailable for this order"));
         sb.append("--------------------------------------------------------\n");
         sb.append(String.format("%-28s %-6s %-10s %-8s%n", "Item", "Qty", "Unit Price", "Subtotal"));
         sb.append("--------------------------------------------------------\n");

@@ -1,5 +1,7 @@
 package com.ecomflow.payment;
 
+import java.util.UUID;
+
 import com.ecomflow.interfaces.Payment;
 
 public class CashOnDelivery implements Payment {
@@ -10,10 +12,12 @@ public class CashOnDelivery implements Payment {
     }
 
     @Override
-    public void pay(double amount) {
-        this.cashCollected = true;
+    public PaymentResult pay(double amount) {
+        String referenceId = "COD-" + UUID.randomUUID();
         System.out.printf("[Cash On Delivery] Order placed with COD. ₹%.2f to be collected upon doorstep delivery.%n",
                 amount);
+        return new PaymentResult(
+                PaymentResult.Status.PENDING, referenceId, "Cash will be collected on delivery.");
     }
 
     @Override

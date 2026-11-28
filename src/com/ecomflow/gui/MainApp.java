@@ -15,13 +15,17 @@ import com.ecomflow.model.Grocery;
 import com.ecomflow.model.Product;
 import com.ecomflow.model.User;
 import com.ecomflow.exceptions.DataAccessException;
+import com.ecomflow.exceptions.PaymentGatewayException;
 import com.ecomflow.repository.CategoryRepository;
 import com.ecomflow.repository.JdbcCategoryRepository;
+import com.ecomflow.repository.JdbcCartRepository;
 import com.ecomflow.repository.JdbcOrderRepository;
+import com.ecomflow.repository.JdbcPaymentRepository;
 import com.ecomflow.repository.JdbcProductRepository;
 import com.ecomflow.repository.JdbcUserRepository;
 import com.ecomflow.repository.DbInitializer;
 import com.ecomflow.repository.OrderRepository;
+import com.ecomflow.repository.PaymentRepository;
 import com.ecomflow.repository.ProductRepository;
 import com.ecomflow.repository.UserRepository;
 import com.ecomflow.service.AdminService;
@@ -50,12 +54,15 @@ import javafx.util.Duration;
 public class MainApp extends Application {
     private Stage primaryStage;
     private Scene mainScene;
+    private Runnable pendingPaymentCloseHandler;
+    private boolean closeAfterPendingPaymentCancellation;
 
     // Core System Singletons
     private UserRepository userRepository;
     private ProductRepository productRepository;
     private CategoryRepository categoryRepository;
     private OrderRepository orderRepository;
+    private PaymentRepository paymentRepository;
     private AuthenticationService authService;
     private ProductService productService;
     private InventoryService inventoryService;
@@ -73,29 +80,44 @@ public class MainApp extends Application {
             DbInitializer.init();
 
             this.categoryRepository = new JdbcCategoryRepository();
-            this.userRepository = new JdbcUserRepository();
             this.productRepository = new JdbcProductRepository(categoryRepository);
+            this.cartService = new CartService(
+                    new JdbcCartRepository(), productRepository);
+            this.userRepository = new JdbcUserRepository(cartService);
             this.orderRepository = new JdbcOrderRepository(userRepository);
+            this.paymentRepository = new JdbcPaymentRepository();
             this.authService = new AuthenticationService(userRepository);
             this.productService = new ProductService(productRepository);
             this.inventoryService = new InventoryService(productRepository);
-            this.cartService = new CartService();
             this.discountService = new DiscountService();
             this.paymentService = new PaymentService();
             this.orderService = new OrderService(
                     orderRepository, productRepository, userRepository, cartService, discountService,
-                    paymentService, inventoryService);
+                    paymentService, inventoryService, paymentRepository);
             this.customerService = new CustomerService(orderRepository, userRepository);
             this.adminService = new AdminService(
                     userRepository, productRepository, orderRepository, orderService, inventoryService);
 
             loadCustomFonts();
             seedInitialData();
+            startStalePaymentCleanup();
         } catch (DataAccessException e) {
             startupError = e.getMessage();
         } catch (IllegalStateException e) {
             startupError = e.getMessage();
         }
+    }
+
+    private void startStalePaymentCleanup() {
+        Thread cleanupThread = new Thread(() -> {
+            try {
+                orderService.cleanupStalePendingPayments();
+            } catch (PaymentGatewayException | DataAccessException e) {
+                System.err.println("Stale Razorpay payment cleanup skipped: " + e.getMessage());
+            }
+        }, "razorpay-stale-payment-cleanup");
+        cleanupThread.setDaemon(true);
+        cleanupThread.start();
     }
 
     private void loadCustomFonts() {
@@ -249,9 +271,31 @@ public class MainApp extends Application {
         this.primaryStage.setTitle("EcomFlow — Smart E-Commerce Management System");
         this.primaryStage.setMinWidth(960);
         this.primaryStage.setMinHeight(640);
+        this.primaryStage.setOnCloseRequest(event -> {
+            if (pendingPaymentCloseHandler != null && !closeAfterPendingPaymentCancellation) {
+                event.consume();
+                pendingPaymentCloseHandler.run();
+            }
+        });
 
         showLandingView();
         this.primaryStage.show();
+    }
+
+    public void setPendingPaymentCloseHandler(Runnable closeHandler) {
+        pendingPaymentCloseHandler = closeHandler;
+    }
+
+    public void clearPendingPaymentCloseHandler() {
+        pendingPaymentCloseHandler = null;
+    }
+
+    public void closeAfterPendingPaymentCancellation() {
+        closeAfterPendingPaymentCancellation = true;
+        pendingPaymentCloseHandler = null;
+        if (primaryStage != null) {
+            primaryStage.close();
+        }
     }
 
     public void switchSceneWithFade(Parent newRoot) {

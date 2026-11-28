@@ -7,6 +7,7 @@ import com.ecomflow.enums.OrderStatus;
 import com.ecomflow.exceptions.EmptyCartException;
 import com.ecomflow.exceptions.InsufficientStockException;
 import com.ecomflow.exceptions.InvalidPaymentException;
+import com.ecomflow.exceptions.PaymentGatewayException;
 import com.ecomflow.exceptions.ProductNotFoundException;
 import com.ecomflow.interfaces.Discountable;
 import com.ecomflow.model.Address;
@@ -18,11 +19,14 @@ import com.ecomflow.model.Invoice;
 import com.ecomflow.model.Order;
 import com.ecomflow.model.OrderItem;
 import com.ecomflow.model.Product;
+import com.ecomflow.payment.PaymentResult;
+import com.ecomflow.payment.PendingPayment;
 
 import javafx.animation.FadeTransition;
 import javafx.animation.ParallelTransition;
 import javafx.animation.ScaleTransition;
 import javafx.animation.TranslateTransition;
+import javafx.concurrent.Task;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -30,6 +34,7 @@ import javafx.scene.Parent;
 import javafx.util.Duration;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.RadioButton;
@@ -62,6 +67,8 @@ public class CustomerDashboardView {
 
     // Active subview state
     private String activeCoupon = "";
+    private boolean razorpayCheckoutActive;
+    private RazorpayCheckoutDialog activeRazorpayDialog;
 
     public CustomerDashboardView(MainApp app, Customer customer) {
         this.app = app;
@@ -564,26 +571,54 @@ public class CustomerDashboardView {
         Label shipTitle = new Label("1. Shipping Address");
         shipTitle.getStyleClass().add("heading-md");
 
-        TextField streetField = new TextField();
+        Address savedAddress = customer.getAddress();
+        boolean hasSavedAddress = savedAddress != null && savedAddress.isComplete();
+        TextField streetField = new TextField(savedAddress == null ? "" : savedAddress.getStreet());
         streetField.setPromptText("Street Address");
 
         GridPane addrGrid = new GridPane();
         addrGrid.setHgap(10);
         addrGrid.setVgap(10);
 
-        TextField cityField = new TextField();
+        TextField cityField = new TextField(savedAddress == null ? "" : savedAddress.getCity());
         cityField.setPromptText("City");
-        TextField stateField = new TextField();
+        TextField stateField = new TextField(savedAddress == null ? "" : savedAddress.getState());
         stateField.setPromptText("State");
-        TextField pinField = new TextField();
+        TextField pinField = new TextField(savedAddress == null ? "" : savedAddress.getPincode());
         pinField.setPromptText("Pincode");
-        TextField countryField = new TextField();
+        TextField countryField = new TextField(savedAddress == null ? "" : savedAddress.getCountry());
         countryField.setPromptText("Country");
 
         addrGrid.add(cityField, 0, 0);
         addrGrid.add(stateField, 1, 0);
         addrGrid.add(pinField, 0, 1);
         addrGrid.add(countryField, 1, 1);
+
+        FlowPane addressChoices = new FlowPane(12, 8);
+        if (hasSavedAddress) {
+            ToggleGroup addressGroup = new ToggleGroup();
+            RadioButton useSavedAddress = new RadioButton("Use my saved address");
+            RadioButton useDifferentAddress = new RadioButton("Use a different address");
+            useSavedAddress.setToggleGroup(addressGroup);
+            useDifferentAddress.setToggleGroup(addressGroup);
+            useSavedAddress.setSelected(true);
+            addressChoices.getChildren().addAll(useSavedAddress, useDifferentAddress);
+
+            addressGroup.selectedToggleProperty().addListener((obs, oldValue, newValue) -> {
+                boolean useSaved = newValue == useSavedAddress;
+                streetField.setDisable(useSaved);
+                cityField.setDisable(useSaved);
+                stateField.setDisable(useSaved);
+                pinField.setDisable(useSaved);
+                countryField.setDisable(useSaved);
+            });
+            streetField.setDisable(true);
+            cityField.setDisable(true);
+            stateField.setDisable(true);
+            pinField.setDisable(true);
+            countryField.setDisable(true);
+        }
+        CheckBox saveAddressCheckBox = new CheckBox("Save this address to my profile");
 
         Label payTitle = new Label("2. Payment Method");
         payTitle.getStyleClass().add("heading-md");
@@ -592,46 +627,34 @@ public class CustomerDashboardView {
         addressRequiredHint.getStyleClass().add("text-muted");
 
         ToggleGroup payGroup = new ToggleGroup();
-        RadioButton upiRadio = new RadioButton("UPI / QR Code");
-        upiRadio.setToggleGroup(payGroup);
-        upiRadio.setSelected(true);
-
-        RadioButton cardRadio = new RadioButton("Credit / Debit Card");
-        cardRadio.setToggleGroup(payGroup);
-
-        RadioButton codRadio = new RadioButton("Cash on Delivery (COD)");
+        RadioButton razorpayRadio = new RadioButton("Pay online - Razorpay (UPI / Cards / Netbanking)");
+        razorpayRadio.setToggleGroup(payGroup);
+        razorpayRadio.setSelected(true);
+        RadioButton codRadio = new RadioButton("Cash on Delivery");
         codRadio.setToggleGroup(payGroup);
 
-        HBox radioBox = new HBox(16, upiRadio, cardRadio, codRadio);
+        FlowPane radioBox = new FlowPane(12, 8, razorpayRadio, codRadio);
 
         // Payment Details Sub-form
         VBox paymentDetailBox = new VBox(8);
-        TextField upiField = new TextField("xyz@okaxis");
-        upiField.setPromptText("Enter UPI ID (e.g. user@bank)");
-
-        TextField cardNumField = new TextField("4532789012345678");
-        cardNumField.setPromptText("Card Number");
-        TextField cardHolderField = new TextField(customer.getName());
-        cardHolderField.setPromptText("Cardholder Name");
-        HBox cardExtra = new HBox(10, new TextField("12/28"), new TextField("123"));
-
-        paymentDetailBox.getChildren().add(upiField);
+        Label onlinePaymentNote = new Label("Pay securely using the Razorpay payment page.");
+        onlinePaymentNote.getStyleClass().add("text-muted");
+        paymentDetailBox.getChildren().add(onlinePaymentNote);
 
         payGroup.selectedToggleProperty().addListener((obs, oldV, newV) -> {
             paymentDetailBox.getChildren().clear();
-            if (newV == upiRadio) {
-                paymentDetailBox.getChildren().add(upiField);
-            } else if (newV == cardRadio) {
-                paymentDetailBox.getChildren().addAll(cardNumField, cardHolderField, cardExtra);
-            } else {
+            if (newV == codRadio) {
                 Label codNote = new Label("💵 Pay in cash or UPI upon delivery.");
                 codNote.getStyleClass().add("text-muted");
                 paymentDetailBox.getChildren().add(codNote);
+            } else {
+                paymentDetailBox.getChildren().add(onlinePaymentNote);
             }
         });
 
         formCard.getChildren().addAll(
-                shipTitle, streetField, addrGrid, addressRequiredHint,
+                shipTitle, addressChoices, streetField, addrGrid,
+                saveAddressCheckBox, addressRequiredHint,
                 new Separator(),
                 payTitle, radioBox, paymentDetailBox
         );
@@ -688,7 +711,8 @@ public class CustomerDashboardView {
         subRow.getChildren().addAll(subL, sp1, subV);
 
         HBox discRow = new HBox();
-        Label discL = new Label("Discount (" + discountStrategy + "):");
+        Label discL = new Label("Discount:");
+        discL.setWrapText(true);
         Region sp2 = new Region();
         HBox.setHgrow(sp2, Priority.ALWAYS);
         Label discV = new Label("-" + GuiUtils.formatCurrency(discountAmt));
@@ -707,7 +731,7 @@ public class CustomerDashboardView {
         applyCouponBtn.setOnAction(e -> {
             String entered = couponField.getText().trim();
             if (!entered.isEmpty() && !app.getDiscountService().isValidCoupon(entered)) {
-                GuiUtils.showError("Invalid Coupon", "Coupon code '" + entered + "' is unrecognized. Available promo codes: SAVE10 (10% off), SAVE20 (20% off), FLAT50 ($50 off), FLAT100 ($100 off).");
+                GuiUtils.showError("Invalid Coupon", "Coupon code '" + entered + "' is unrecognized. Available promo codes: SAVE10 (10% off), SAVE20 (20% off), FLAT50 (₹50 off), FLAT100 (₹100 off).");
                 activeCoupon = "";
             } else {
                 activeCoupon = entered;
@@ -720,12 +744,16 @@ public class CustomerDashboardView {
         placeOrderBtn.getStyleClass().add("btn-primary");
         placeOrderBtn.setMaxWidth(Double.MAX_VALUE);
         GuiUtils.attachHoverScale(placeOrderBtn);
+        Label checkoutProgressLabel = new Label();
+        checkoutProgressLabel.getStyleClass().add("text-muted");
+        checkoutProgressLabel.setVisible(false);
+        checkoutProgressLabel.setManaged(false);
 
         Runnable updatePlaceOrderAvailability = () -> {
             Address address = new Address(
                     streetField.getText(), cityField.getText(), stateField.getText(),
                     pinField.getText(), countryField.getText());
-            placeOrderBtn.setDisable(!address.isComplete());
+            placeOrderBtn.setDisable(razorpayCheckoutActive || !address.isComplete());
         };
         streetField.textProperty().addListener((obs, oldValue, newValue) -> updatePlaceOrderAvailability.run());
         cityField.textProperty().addListener((obs, oldValue, newValue) -> updatePlaceOrderAvailability.run());
@@ -746,13 +774,19 @@ public class CustomerDashboardView {
                 return;
             }
 
-            String selectedPayMethod = "UPI";
-            if (cardRadio.isSelected()) selectedPayMethod = "CARD";
-            else if (codRadio.isSelected()) selectedPayMethod = "COD";
+            String selectedPayMethod = codRadio.isSelected() ? "COD" : "RAZORPAY";
+
+            if (razorpayRadio.isSelected()) {
+                startRazorpayCheckoutAsync(
+                        cart, activeCoupon, shippingAddr, saveAddressCheckBox.isSelected(), placeOrderBtn,
+                        checkoutProgressLabel, updatePlaceOrderAvailability);
+                return;
+            }
 
             try {
                 Invoice invoice = app.getOrderService().placeOrder(
-                        cart, activeCoupon, selectedPayMethod, shippingAddr
+                        cart, activeCoupon, selectedPayMethod, shippingAddr,
+                        saveAddressCheckBox.isSelected()
                 );
                 activeCoupon = "";
                 updateCartBadge();
@@ -769,12 +803,206 @@ public class CustomerDashboardView {
         reviewCard.getChildren().addAll(
                 reviewTitle, reviewItems, new Separator(),
                 couponTitle, couponRow, couponStatus, new Separator(),
-                subRow, discRow, totalR, placeOrderBtn
+                subRow, discRow, totalR, checkoutProgressLabel, placeOrderBtn
         );
 
         checkoutGrid.getChildren().addAll(formCard, reviewCard);
         content.getChildren().addAll(title, checkoutGrid);
         setCenterWithFade(content);
+    }
+
+    private void startRazorpayCheckoutAsync(
+            Cart cart,
+            String couponCode,
+            Address shippingAddress,
+            boolean saveAddressToProfile,
+            Button placeOrderButton,
+            Label progressLabel,
+            Runnable updatePlaceOrderAvailability) {
+        if (razorpayCheckoutActive || activeRazorpayDialog != null) {
+            return;
+        }
+        razorpayCheckoutActive = true;
+        placeOrderButton.setDisable(true);
+        progressLabel.setText("Creating payment link...");
+        progressLabel.setManaged(true);
+        progressLabel.setVisible(true);
+
+        Task<PendingPayment> task = new Task<>() {
+            @Override
+            protected PendingPayment call() throws Exception {
+                return app.getOrderService().startRazorpayCheckout(
+                        cart, couponCode, shippingAddress, saveAddressToProfile);
+            }
+        };
+        task.setOnSucceeded(event -> {
+            progressLabel.setVisible(false);
+            progressLabel.setManaged(false);
+            PendingPayment pendingPayment = task.getValue();
+            try {
+                activeRazorpayDialog = new RazorpayCheckoutDialog(
+                        app,
+                        pendingPayment,
+                        placeOrderButton.getScene().getWindow(),
+                        (result, cancellationRequested) -> finishRazorpayCheckout(
+                                pendingPayment.getOrderId(), result, cancellationRequested, progressLabel,
+                                updatePlaceOrderAvailability));
+                activeRazorpayDialog.show();
+            } catch (RuntimeException displayFailure) {
+                activeRazorpayDialog = null;
+                cancelUndisplayedRazorpayCheckout(
+                        pendingPayment,
+                        displayFailure,
+                        placeOrderButton,
+                        progressLabel,
+                        updatePlaceOrderAvailability);
+            }
+        });
+        task.setOnFailed(event -> {
+            Throwable failure = task.getException();
+            if (failure instanceof PaymentGatewayException) {
+                fallbackToSimulatedUpi(
+                        cart, couponCode, shippingAddress, saveAddressToProfile, failure,
+                        placeOrderButton, progressLabel, updatePlaceOrderAvailability);
+            } else {
+                finishRazorpayUiState(progressLabel, updatePlaceOrderAvailability);
+                GuiUtils.showError("Checkout Failed", readableError(failure));
+            }
+        });
+        startDaemonTask(task, "razorpay-link-create");
+    }
+
+    private void fallbackToSimulatedUpi(
+            Cart cart,
+            String couponCode,
+            Address shippingAddress,
+            boolean saveAddressToProfile,
+            Throwable gatewayFailure,
+            Button placeOrderButton,
+            Label progressLabel,
+            Runnable updatePlaceOrderAvailability) {
+        GuiUtils.showInfo(
+                "Razorpay is unavailable - using demo payment",
+                readableError(gatewayFailure) + "\nDemo UPI ID: demo@ecomflow.");
+        progressLabel.setText("Processing simulated UPI payment...");
+        progressLabel.setManaged(true);
+        progressLabel.setVisible(true);
+
+        Task<Invoice> fallbackTask = new Task<>() {
+            @Override
+            protected Invoice call() throws Exception {
+                return app.getOrderService().placeOrder(
+                        cart, couponCode, "UPI", shippingAddress, saveAddressToProfile);
+            }
+        };
+        fallbackTask.setOnSucceeded(event -> {
+            razorpayCheckoutActive = false;
+            activeCoupon = "";
+            finishRazorpayUiState(progressLabel, updatePlaceOrderAvailability);
+            updateCartBadge();
+            showOrderSuccessView(fallbackTask.getValue());
+        });
+        fallbackTask.setOnFailed(event -> {
+            Throwable failure = fallbackTask.getException();
+            finishRazorpayUiState(progressLabel, updatePlaceOrderAvailability);
+            GuiUtils.showError("Checkout Failed", readableError(failure));
+        });
+        startDaemonTask(fallbackTask, "simulated-upi-fallback");
+    }
+
+    private void cancelUndisplayedRazorpayCheckout(
+            PendingPayment pendingPayment,
+            RuntimeException displayFailure,
+            Button placeOrderButton,
+            Label progressLabel,
+            Runnable updatePlaceOrderAvailability) {
+        GuiUtils.showError(
+                "Payment Window Error",
+                readableError(displayFailure) + "\n\nThe app will try to cancel the payment link.");
+        Task<PaymentResult> task = new Task<>() {
+            @Override
+            protected PaymentResult call() {
+                return app.getOrderService().cancelRazorpayCheckout(pendingPayment.getOrderId());
+            }
+        };
+        task.setOnSucceeded(event -> finishRazorpayCheckout(
+                pendingPayment.getOrderId(), task.getValue(), true,
+                progressLabel, updatePlaceOrderAvailability));
+        task.setOnFailed(event -> {
+            Throwable failure = task.getException();
+            finishRazorpayUiState(progressLabel, updatePlaceOrderAvailability);
+            GuiUtils.showError(
+                    "Payment Cleanup Failed",
+                    readableError(failure) + "\n\nOrder #" + pendingPayment.getOrderId()
+                            + " may still be pending; startup cleanup will reconcile it.");
+        });
+        startDaemonTask(task, "razorpay-undisplayed-link-cancel");
+    }
+
+    private void finishRazorpayCheckout(
+            int orderId,
+            PaymentResult result,
+            boolean cancellationRequested,
+            Label progressLabel,
+            Runnable updatePlaceOrderAvailability) {
+        razorpayCheckoutActive = false;
+        activeRazorpayDialog = null;
+        try {
+            finishRazorpayUiState(progressLabel, updatePlaceOrderAvailability);
+            updateCartBadge();
+
+            if (result.getStatus() == PaymentResult.Status.SUCCESS) {
+                activeCoupon = "";
+                if (result.getInvoice() == null) {
+                    showOrdersView();
+                    GuiUtils.showError(
+                            "Payment Confirmed",
+                            "Razorpay confirmed payment, but the invoice could not be loaded. "
+                                    + "Order history has been refreshed.");
+                    return;
+                }
+                showOrderSuccessView(result.getInvoice());
+                return;
+            }
+
+            showOrdersView();
+            String title = cancellationRequested ? "Payment cancelled" : "Razorpay payment not completed";
+            if (result.getMessage().toLowerCase(java.util.Locale.ROOT).contains("refund")) {
+                title = "Payment needs attention";
+            }
+            GuiUtils.showInfo(title, result.getMessage());
+        } catch (RuntimeException exception) {
+            System.err.printf(
+                    "Could not refresh checkout views for order #%d: %s%n",
+                    orderId,
+                    exception);
+            exception.printStackTrace(System.err);
+            GuiUtils.showError(
+                    "Checkout Update",
+                    "The payment dialog closed, but the page could not refresh. Reopen the page to see the latest status.");
+        }
+    }
+
+    private void finishRazorpayUiState(
+            Label progressLabel,
+            Runnable updatePlaceOrderAvailability) {
+        razorpayCheckoutActive = false;
+        progressLabel.setVisible(false);
+        progressLabel.setManaged(false);
+        updatePlaceOrderAvailability.run();
+    }
+
+    private String readableError(Throwable failure) {
+        if (failure == null || failure.getMessage() == null || failure.getMessage().isBlank()) {
+            return "An unexpected error occurred.";
+        }
+        return failure.getMessage();
+    }
+
+    private void startDaemonTask(Task<?> task, String threadName) {
+        Thread thread = new Thread(task, threadName);
+        thread.setDaemon(true);
+        thread.start();
     }
 
     private void showOrderSuccessView(Invoice invoice) {

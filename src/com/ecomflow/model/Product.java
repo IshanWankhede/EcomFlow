@@ -51,9 +51,9 @@ public abstract class Product {
         System.out.println("Product ID   : " + productId);
         System.out.println("Name         : " + name);
         System.out.println("Category     : " + (category != null ? category.getName() : "Uncategorized"));
-        System.out.printf("Base Price   : $%.2f%n", price);
+        System.out.printf("Base Price   : ₹%.2f%n", price);
         System.out.println("Stock Level  : " + stock + " units");
-        System.out.printf("Discount Amt : $%.2f (Final: $%.2f)%n", calculateDiscount(), getEffectivePrice());
+        System.out.printf("Discount Amt : ₹%.2f (Final: ₹%.2f)%n", calculateDiscount(), getEffectivePrice());
     }
 
     public double getEffectivePrice() {

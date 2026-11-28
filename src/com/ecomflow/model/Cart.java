@@ -6,6 +6,7 @@ import java.util.List;
 public class Cart {
     private Customer owner;
     private List<CartItem> items;
+    private boolean itemsAdjustedOnLoad;
 
     public Cart(Customer owner) {
         this.owner = owner;
@@ -76,5 +77,15 @@ public class Cart {
 
     public boolean isEmpty() {
         return items.isEmpty();
+    }
+
+    public void markItemsAdjustedOnLoad() {
+        itemsAdjustedOnLoad = true;
+    }
+
+    public boolean consumeItemsAdjustedNotice() {
+        boolean adjusted = itemsAdjustedOnLoad;
+        itemsAdjustedOnLoad = false;
+        return adjusted;
     }
 }

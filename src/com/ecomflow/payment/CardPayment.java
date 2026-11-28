@@ -1,5 +1,7 @@
 package com.ecomflow.payment;
 
+import java.util.UUID;
+
 import com.ecomflow.interfaces.Payment;
 
 public class CardPayment implements Payment {
@@ -19,9 +21,12 @@ public class CardPayment implements Payment {
     }
 
     @Override
-    public void pay(double amount) {
+    public PaymentResult pay(double amount) {
+        String referenceId = "CARD-" + UUID.randomUUID();
         System.out.printf("[Card Payment] Charging ₹%.2f to %s Card ending in %s -> Transaction SUCCESS.%n",
                 amount, cardType, getMaskedCardNumber());
+        return new PaymentResult(
+                PaymentResult.Status.SUCCESS, referenceId, "Simulated card payment succeeded.");
     }
 
     @Override

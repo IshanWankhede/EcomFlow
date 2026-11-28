@@ -14,6 +14,8 @@ public class Order {
     private double total;
     private OrderStatus status;
     private LocalDateTime placedAt;
+    // Shipping is an order snapshot, independent of later profile edits.
+    private Address shippingAddress;
 
     public Order(Customer customer, List<OrderItem> items) {
         this.orderId = 0;
@@ -22,15 +24,28 @@ public class Order {
         this.total = calculateTotal();
         this.status = OrderStatus.PLACED;
         this.placedAt = LocalDateTime.now();
+        this.shippingAddress = copyAddress(customer != null ? customer.getAddress() : null);
     }
 
     public Order(int orderId, Customer customer, List<OrderItem> items, double total, OrderStatus status, LocalDateTime placedAt) {
+        this(orderId, customer, items, total, status, placedAt, null);
+    }
+
+    public Order(
+            int orderId,
+            Customer customer,
+            List<OrderItem> items,
+            double total,
+            OrderStatus status,
+            LocalDateTime placedAt,
+            Address shippingAddress) {
         this.orderId = orderId;
         this.customer = customer;
         this.items = (items != null) ? new ArrayList<>(items) : new ArrayList<>();
         this.total = total;
         this.status = status;
         this.placedAt = placedAt;
+        this.shippingAddress = copyAddress(shippingAddress);
     }
 
     /**
@@ -100,6 +115,26 @@ public class Order {
 
     public LocalDateTime getPlacedAt() {
         return placedAt;
+    }
+
+    public Address getShippingAddress() {
+        return copyAddress(shippingAddress);
+    }
+
+    public void setShippingAddress(Address shippingAddress) {
+        this.shippingAddress = copyAddress(shippingAddress);
+    }
+
+    private static Address copyAddress(Address address) {
+        if (address == null) {
+            return null;
+        }
+        return new Address(
+                address.getStreet(),
+                address.getCity(),
+                address.getState(),
+                address.getPincode(),
+                address.getCountry());
     }
 
 }

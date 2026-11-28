@@ -1,5 +1,7 @@
 package com.ecomflow.payment;
 
+import java.util.UUID;
+
 import com.ecomflow.interfaces.Payment;
 
 public class UPIPayment implements Payment {
@@ -13,9 +15,12 @@ public class UPIPayment implements Payment {
     }
 
     @Override
-    public void pay(double amount) {
+    public PaymentResult pay(double amount) {
+        String referenceId = "UPI-" + UUID.randomUUID();
         System.out.printf("[UPI Payment] Processing ₹%.2f via Virtual Payment Address (VPA): %s -> Transaction SUCCESS.%n",
                 amount, upiId);
+        return new PaymentResult(
+                PaymentResult.Status.SUCCESS, referenceId, "Simulated UPI payment succeeded.");
     }
 
     @Override

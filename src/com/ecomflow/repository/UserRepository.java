@@ -20,6 +20,10 @@ public interface UserRepository {
         return getUserById(userId);
     }
 
+    default User getUserByIdForOrder(int userId, Connection connection) {
+        return getUserById(userId, connection);
+    }
+
     User getUserByEmail(String email);
 
     boolean isEmailTaken(String email);

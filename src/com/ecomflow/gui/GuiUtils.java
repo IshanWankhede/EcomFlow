@@ -10,6 +10,7 @@ import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
@@ -191,11 +192,20 @@ public class GuiUtils {
         return badge;
     }
 
-    private static void styleDialog(Alert alert) {
+    public static void applyDialogStyles(DialogPane dialogPane) {
         File cssFile = new File("resources/css/styles.css");
         if (cssFile.exists()) {
-            alert.getDialogPane().getStylesheets().add(cssFile.toURI().toString());
+            dialogPane.getStylesheets().add(cssFile.toURI().toString());
+        } else {
+            var resource = GuiUtils.class.getResource("/css/styles.css");
+            if (resource != null) {
+                dialogPane.getStylesheets().add(resource.toExternalForm());
+            }
         }
+    }
+
+    private static void styleDialog(Alert alert) {
+        applyDialogStyles(alert.getDialogPane());
     }
 
     public static void showError(String title, String message) {
@@ -225,6 +235,6 @@ public class GuiUtils {
     }
 
     public static String formatCurrency(double amount) {
-        return String.format("$%.2f", amount);
+        return String.format("₹%.2f", amount);
     }
 }

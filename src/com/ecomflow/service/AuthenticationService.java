@@ -5,30 +5,31 @@ import com.ecomflow.model.Address;
 import com.ecomflow.model.Admin;
 import com.ecomflow.model.Customer;
 import com.ecomflow.model.User;
-import com.ecomflow.repository.DataStore;
+import com.ecomflow.repository.UserRepository;
+import com.ecomflow.security.PasswordUtil;
 
 public class AuthenticationService {
-    private final DataStore dataStore;
+    private final UserRepository userRepository;
     private User currentUser;
 
-    public AuthenticationService(DataStore dataStore) {
-        if (dataStore == null) {
-            throw new IllegalArgumentException("DataStore cannot be null.");
+    public AuthenticationService(UserRepository userRepository) {
+        if (userRepository == null) {
+            throw new IllegalArgumentException("UserRepository cannot be null.");
         }
-        this.dataStore = dataStore;
+        this.userRepository = userRepository;
     }
 
     public Customer registerCustomer(String name, String email, String password, String phone, Address address) {
         validateCredentials(name, email, password);
-        Customer customer = new Customer(name, email, password, phone, address);
-        dataStore.addUser(customer);
+        Customer customer = new Customer(name, email, PasswordUtil.hash(password), phone, address);
+        userRepository.addUser(customer);
         return customer;
     }
 
     public Admin registerAdmin(String name, String email, String password, String phone) {
         validateCredentials(name, email, password);
-        Admin admin = new Admin(name, email, password, phone);
-        dataStore.addUser(admin);
+        Admin admin = new Admin(name, email, PasswordUtil.hash(password), phone);
+        userRepository.addUser(admin);
         return admin;
     }
 
@@ -37,8 +38,8 @@ public class AuthenticationService {
             throw new InvalidLoginException("Login failed: Email and password must not be empty.");
         }
 
-        User user = dataStore.getUserByEmail(email.trim());
-        if (user == null || !user.getPassword().equals(password)) {
+        User user = userRepository.getUserByEmail(email.trim());
+        if (user == null || !PasswordUtil.verify(password, user.getPassword())) {
             throw new InvalidLoginException("Login failed: Invalid email or password for " + email);
         }
 
@@ -76,7 +77,7 @@ public class AuthenticationService {
         if (password == null || password.trim().isEmpty()) {
             throw new IllegalArgumentException("Registration failed: Password cannot be empty.");
         }
-        if (dataStore.isEmailTaken(email.trim())) {
+        if (userRepository.isEmailTaken(email.trim())) {
             throw new IllegalArgumentException("Registration failed: Email '" + email + "' is already registered.");
         }
     }

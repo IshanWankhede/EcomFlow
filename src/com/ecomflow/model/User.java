@@ -1,8 +1,8 @@
 package com.ecomflow.model;
 
-public abstract class User {
-    private static int userCounter = 1000;
+import com.ecomflow.security.PasswordUtil;
 
+public abstract class User {
     private int userId;
     private String name;
     private String email;
@@ -10,7 +10,11 @@ public abstract class User {
     private String phone;
 
     public User(String name, String email, String password, String phone) {
-        this.userId = ++userCounter;
+        this(0, name, email, password, phone);
+    }
+
+    protected User(int userId, String name, String email, String password, String phone) {
+        this.userId = userId;
         setName(name);
         setEmail(email);
         setPassword(password);
@@ -20,7 +24,7 @@ public abstract class User {
     public boolean login(String enteredEmail, String enteredPassword) {
         if (enteredEmail != null && enteredPassword != null
                 && this.email.equalsIgnoreCase(enteredEmail.trim())
-                && this.password.equals(enteredPassword)) {
+                && PasswordUtil.verify(enteredPassword, this.password)) {
             System.out.println("User " + name + " (" + email + ") logged in successfully.");
             return true;
         }
@@ -55,6 +59,14 @@ public abstract class User {
         return userId;
     }
 
+    // Repository-assigned identity keeps persistence IDs out of constructors used by services.
+    public final void assignUserIdFromRepository(int userId) {
+        if (userId <= 0) {
+            throw new IllegalArgumentException("User ID must be positive.");
+        }
+        this.userId = userId;
+    }
+
     public String getName() {
         return name;
     }
@@ -85,7 +97,7 @@ public abstract class User {
         if (password == null || password.trim().isEmpty()) {
             throw new IllegalArgumentException("Password cannot be empty.");
         }
-        this.password = password;
+        this.password = PasswordUtil.isHashFormat(password) ? password : PasswordUtil.hash(password);
     }
 
     public String getPhone() {
@@ -96,7 +108,4 @@ public abstract class User {
         this.phone = (phone != null) ? phone.trim() : "";
     }
 
-    public static int getUserCounter() {
-        return userCounter;
-    }
 }

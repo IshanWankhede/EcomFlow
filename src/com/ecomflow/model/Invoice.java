@@ -39,7 +39,7 @@ public class Invoice {
         sb.append("--------------------------------------------------------\n");
 
         for (OrderItem item : order.getItems()) {
-            sb.append(String.format("%-28s %-6d $%-9.2f $%-8.2f%n",
+            sb.append(String.format("%-28s %-6d ₹%-9.2f ₹%-8.2f%n",
                     truncate(item.getProductName(), 28),
                     item.getQuantity(),
                     item.getPriceAtOrderTime(),
@@ -47,7 +47,7 @@ public class Invoice {
         }
 
         sb.append("--------------------------------------------------------\n");
-        sb.append(String.format("TOTAL AMOUNT : $%.2f%n", order.getTotal()));
+        sb.append(String.format("TOTAL AMOUNT : ₹%.2f%n", order.getTotal()));
         sb.append("========================================================\n");
         return sb.toString();
     }

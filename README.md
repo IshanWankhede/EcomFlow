@@ -30,13 +30,13 @@ The system is intentionally built using **layered architecture** and **classic O
 - Design a clean, layered architecture separating **models**, **services**, **repositories**, and **UI**.
 - Demonstrate **abstraction** and **polymorphism** through product and payment hierarchies.
 - Practice **encapsulation** and **defensive validation** across all entity classes.
-- Build a fully working **JavaFX desktop application**, styled with custom CSS, without relying on a database or any business/data framework.
+- Build a **JavaFX desktop application** backed by PostgreSQL through plain JDBC, without Maven/Gradle or an ORM framework.
 
 ---
 
 ## ✨ Features
 
-> All features below are **implemented in Version 1 (JavaFX GUI, in-memory)** unless otherwise noted in [Future Enhancements](#-future-enhancements).
+> The JavaFX application persists users, catalog data, orders, and inventory in PostgreSQL. Shopping carts and checkout strategies remain in memory.
 
 ### Customer Features
 - Register and log in
@@ -54,15 +54,14 @@ The system is intentionally built using **layered architecture** and **classic O
 
 ### Admin Features
 - Log in
-- Add, update, delete products
+- Add and delete products in the GUI (product updates are supported by the service/repository API; an admin GUI edit action is not currently exposed)
 - View and search all products
-- Manage product categories
+- Assign products to the seeded categories
 - Update inventory stock levels
 - View all customer orders
 - Update order status (e.g., PLACED → SHIPPED → DELIVERED)
 - View registered customers
 - **Delete a customer's account** (with confirmation prompt; the customer's past order history is retained for records, only the account itself is removed)
-- Manage discount rules
 - Log out
 
 ---
@@ -86,7 +85,10 @@ EcomFlow follows a **layered, package-based architecture** that separates concer
 flowchart TD
     UI["gui package<br/>MainApp / CustomerDashboardView / AdminDashboardView"] --> SVC["service package<br/>Business Logic Layer"]
     SVC --> MODEL["model package<br/>Entity Classes"]
-    SVC --> REPO["repository package<br/>DataStore (In-Memory)"]
+    SVC --> RI["repository interfaces"]
+    RI --> JDBC["Jdbc*Repository"]
+    RI --> MEM["InMemory*Repository (retained)"]
+    JDBC --> DB[("PostgreSQL")]
     SVC --> IFACE["interfaces package<br/>Payment / Discountable"]
     IFACE --> PAY["payment package<br/>UPIPayment / CardPayment / CashOnDelivery"]
     IFACE --> DISC["discount package<br/>PercentageDiscount / FlatDiscount / NoDiscount"]
@@ -100,10 +102,14 @@ flowchart TD
 | `gui` | JavaFX views/controllers and user interaction (calls services only, no business logic) |
 | `service` | Business logic — validation, orchestration, workflows |
 | `model` | Core entity classes (data + entity-level behavior) |
-| `repository` | In-memory data storage using Java Collections |
+| `repository` | Repository interfaces and JDBC implementations; optional in-memory implementations remain available |
 | `interfaces` | Contracts implemented by payment and discount strategies |
 | `payment` / `discount` | Concrete strategy implementations |
 | `enums` | Fixed sets of constants (order status, payment status) |
+
+### Repository pattern
+
+Services depend on `UserRepository`, `ProductRepository`, `CategoryRepository`, and `OrderRepository` interfaces rather than on JDBC classes. `MainApp` wires the `Jdbc*Repository` implementations for normal application use; the retained `InMemory*Repository` implementations provide an alternate implementation for isolated tests. This is the Repository pattern: persistence details stay behind an interface, so a service can use a different storage implementation without changing its business rules. JDBC-generated database IDs are assigned by the repositories.
 
 ### High-Level Class Relationships
 
@@ -255,8 +261,11 @@ classDiagram
 ```
 EcomFlow/
 ├── lib/
-│   └── javafx-sdk-21.0.x/            # Downloaded JavaFX SDK — not written by us, see Installation & Setup
+│   ├── javafx-sdk-21.0.12/            # JavaFX SDK
+│   └── postgresql-42.7.15.jar         # PostgreSQL JDBC driver
 │
+├── sql/
+│   └── schema.sql                    # Idempotent PostgreSQL table definitions
 ├── resources/                        # Everything the GUI loads at runtime (not compiled)
 │   ├── css/
 │   │   └── styles.css                # Single stylesheet for the whole app (dark theme for Landing/Auth, light theme for Dashboards)
@@ -324,8 +333,16 @@ EcomFlow/
 │           │   ├── InventoryService.java
 │           │   └── DiscountService.java
 │           │
-│           ├── repository/                   # In-memory data storage
-│           │   └── DataStore.java
+│           ├── repository/                   # Repository interfaces and implementations
+│           │   ├── *Repository.java           # Repository contracts
+│           │   ├── Jdbc*Repository.java       # PostgreSQL/JDBC implementations
+│           │   ├── InMemory*Repository.java   # Optional in-memory implementations
+│           │   ├── DBConnection.java
+│           │   └── DbInitializer.java
+│           ├── security/
+│           │   └── PasswordUtil.java          # Salted password hashing/verification
+│           ├── exceptions/
+│           │   └── DataAccessException.java
 │           │
 │           ├── enums/                        # Fixed constant sets
 │           │   ├── OrderStatus.java
@@ -432,12 +449,10 @@ public Customer(String name, String email, String password, String phone, Addres
 Shared, class-level data is modeled with static fields/methods:
 
 ```java
-public class User {
-    private static int userCount = 0;
-}
+private static final String DEFAULT_URL = "jdbc:postgresql://localhost:5432/ecomflow";
 ```
 
-Used for the application name constant, and running counters for users, products, and orders.
+Database-generated identity values are used for persisted users, products, categories, and orders; static constants hold fixed configuration such as the default JDBC URL.
 
 ### 🔓 Access Modifiers
 | Modifier | Usage in EcomFlow |
@@ -500,11 +515,10 @@ flowchart TD
 ```mermaid
 flowchart TD
     A[Admin Dashboard] --> B[Manage Products]
-    B --> C[Add / Update / Delete Product]
+    B --> C[Add / Delete Product]
     A --> D[Manage Inventory]
     A --> E[View Orders]
     E --> F[Update Order Status]
-    A --> G[Manage Discounts]
 ```
 
 ---
@@ -516,11 +530,11 @@ flowchart TD
 | Language | Java |
 | Version | Java 17+ (recommended) |
 | Paradigm | Object-Oriented Programming |
-| Data Storage | In-memory (Java Collections Framework) |
+| Data Storage | PostgreSQL via plain JDBC; in-memory repositories retained as alternatives |
 | Interface | JavaFX GUI, styled with custom CSS |
 | Styling | JavaFX CSS (`resources/css/styles.css`) |
 | Build | Manual compilation via `javac`/`java` with the JavaFX SDK on the module path (no Maven/Gradle required) |
-| External Frameworks | JavaFX SDK only (UI toolkit, downloaded separately since Java 11) — no other frameworks |
+| External Libraries | JavaFX SDK and PostgreSQL JDBC driver; no ORM or build framework |
 
 ---
 
@@ -539,7 +553,7 @@ flowchart TD
 - `this` and `super` keywords
 - Upcasting & Downcasting
 - Exception Handling (`try` / `catch` / `finally` / `throw` / `throws`, custom exceptions)
-- Java Collections Framework (`ArrayList`, `HashMap`, `HashSet`)
+- Java Collections Framework (`ArrayList`, `HashMap`, `HashSet`) for carts, strategy registries, and the retained in-memory repositories
 - Enums (`OrderStatus`, `PaymentStatus`)
 
 ---
@@ -627,6 +641,7 @@ Up to Java 8, JavaFX shipped bundled inside the JDK. **From Java 11 onward, Java
 ### Prerequisites
 - Java Development Kit (JDK) **17 or higher**, installed and available on your `PATH`
 - The **JavaFX SDK** (a separate download — see below)
+- A running **PostgreSQL** server
 - Git (to clone the repository)
 
 ### 1. Clone the repository
@@ -637,7 +652,7 @@ cd ecomflow
 
 ### 2. Download the JavaFX SDK
 1. Go to [gluonhq.com/products/javafx](https://gluonhq.com/products/javafx/) and download the **SDK** (not "jmods") for your OS, matching your JDK version (JavaFX 21 pairs well with JDK 17+).
-2. Unzip it and place the folder inside the project as `lib/javafx-sdk-21.0.x/` (matching the Project Structure above), or anywhere convenient on your machine — you'll reference its `lib` subfolder in the commands/config below.
+2. Unzip it and place the folder inside the project as `lib/javafx-sdk-21.0.12/` (matching the Project Structure above), or adjust the command paths to match your SDK version.
 
 ### 3. Verify Java is installed
 ```bash
@@ -645,29 +660,67 @@ java -version
 javac -version
 ```
 
-### 4. Compile the project
+### 4. Database Setup
+
+Create the database once (the application creates its tables from `sql/schema.sql` at startup):
+
+```bash
+psql -U postgres -c "CREATE DATABASE ecomflow;"
+```
+
+Set the connection settings and the initial demo-admin password in the same terminal session used to launch EcomFlow. `ADMIN_PASSWORD` is only required when the demo admin account is first seeded; setting it later does not reset an existing account.
+
+**Windows PowerShell**
+
+```powershell
+$env:DB_URL = "jdbc:postgresql://localhost:5432/ecomflow"
+$env:DB_USER = "postgres"
+$env:DB_PASS = "your-postgres-password"
+$env:ADMIN_PASSWORD = "choose-a-strong-admin-password"
+```
+
+**Linux / macOS**
+
+```bash
+export DB_URL="jdbc:postgresql://localhost:5432/ecomflow"
+export DB_USER="postgres"
+export DB_PASS="your-postgres-password"
+export ADMIN_PASSWORD="choose-a-strong-admin-password"
+```
+
+### 5. Compile the project
 
 JavaFX classes live on the **module path**, not the regular classpath, so both `javac` and `java` need a `--module-path` pointing at the JavaFX SDK's `lib` folder, plus `--add-modules` naming the JavaFX modules used.
 
-```bash
-javac --module-path lib/javafx-sdk-21.0.x/lib --add-modules javafx.controls,javafx.fxml \
-      -d out $(find src -name "*.java")
-```
+**Windows PowerShell**
 
-> `javafx.fxml` is only needed if you use FXML layout files; if you build every screen purely in Java code (as the default plan in `PHASES.md` does), you can drop it: `--add-modules javafx.controls`.
-
-### 5. Run the application
-
-The `resources/` folder (CSS + images) also needs to be on the classpath so `getResource(...)` calls in the GUI code can find them:
-
-```bash
-java --module-path lib/javafx-sdk-21.0.x/lib --add-modules javafx.controls \
-     -cp "out:resources" com.ecomflow.Main
-```
-
-On Windows (PowerShell/cmd), use a semicolon instead of a colon in `-cp`:
 ```powershell
-java --module-path lib\javafx-sdk-21.0.x\lib --add-modules javafx.controls -cp "out;resources" com.ecomflow.Main
+$sources = Get-ChildItem -Path src -Recurse -Filter *.java | ForEach-Object { $_.FullName }
+New-Item -ItemType Directory -Force -Path out | Out-Null
+javac --module-path "lib\javafx-sdk-21.0.12\lib" --add-modules javafx.controls,javafx.fxml,javafx.swing -cp "lib\postgresql-42.7.15.jar" -d out $sources
+```
+
+**Linux / macOS**
+
+```bash
+mkdir -p out
+find src -type f -name '*.java' -print0 | xargs -0 javac --module-path lib/javafx-sdk-21.0.12/lib --add-modules javafx.controls,javafx.fxml,javafx.swing -cp lib/postgresql-42.7.15.jar -d out
+```
+
+### 6. Run the application
+
+Run from the project root so `sql/schema.sql` and the `resources/` directory can be found.
+
+**Windows PowerShell**
+
+```powershell
+java --module-path "lib\javafx-sdk-21.0.12\lib" --add-modules javafx.controls,javafx.fxml,javafx.swing -cp "out;resources;lib\postgresql-42.7.15.jar" com.ecomflow.Main
+```
+
+**Linux / macOS**
+
+```bash
+java --module-path lib/javafx-sdk-21.0.12/lib --add-modules javafx.controls,javafx.fxml,javafx.swing -cp "out:resources:lib/postgresql-42.7.15.jar" com.ecomflow.Main
 ```
 
 ### IDE setup (recommended over raw terminal commands)
@@ -677,7 +730,7 @@ Typing the module-path flags by hand every time gets old fast — most people co
 **IntelliJ IDEA**
 1. `File → Project Structure → Libraries → +` and add the JavaFX SDK's `lib` folder as a library.
 2. `Run → Edit Configurations` on your `Main` run configuration, add to **VM options**:
-   `--module-path "lib/javafx-sdk-21.0.x/lib" --add-modules javafx.controls`
+   `--module-path "lib/javafx-sdk-21.0.12/lib" --add-modules javafx.controls,javafx.fxml,javafx.swing`
 3. Mark the `resources` folder as a **Resources Root** (right-click → Mark Directory as) so it's automatically on the runtime classpath.
 
 **Eclipse**
@@ -688,7 +741,7 @@ Typing the module-path flags by hand every time gets old fast — most people co
 **VS Code**
 1. Install the **Extension Pack for Java** and the **JavaFX Support** extension.
 2. In `.vscode/settings.json`, add the JavaFX SDK's `lib` folder to `java.project.referencedLibraries`.
-3. In `.vscode/launch.json`, add `"vmArgs": "--module-path lib/javafx-sdk-21.0.x/lib --add-modules javafx.controls"` to the launch configuration for `Main`.
+3. In `.vscode/launch.json`, add `"vmArgs": "--module-path lib/javafx-sdk-21.0.12/lib --add-modules javafx.controls,javafx.fxml,javafx.swing"` to the launch configuration for `Main`.
 
 ---
 
@@ -704,21 +757,21 @@ Typing the module-path flags by hand every time gets old fast — most people co
 
 ### As an Admin
 1. From the Landing Page, click **Sign In** and log in with the demo admin credentials above.
-2. Use **Add / Update / Delete Product** to manage the catalog.
+2. Use **Add / Delete Product** to manage the catalog. An edit action is not currently exposed in the GUI; `ProductService.updateProduct` is available at the service layer.
 3. Use **Manage Inventory** to adjust stock levels.
 4. Use **View Orders** and **Update Order Status** to progress orders through their lifecycle (`PLACED → CONFIRMED → PACKED → SHIPPED → OUT_FOR_DELIVERY → DELIVERED`).
 5. Use **Customers** to view registered customers, and **delete an account** if needed (a confirmation prompt appears first; that customer's past orders remain on record).
-6. Use **Manage Discounts** to configure available discount strategies.
+6. Coupon codes are built into the application and are applied by customers during checkout.
 
 ---
 
 ## 🧪 Sample Credentials
 
-> ⚠️ These are **demo credentials for local testing only** — no real passwords or sensitive data are stored or transmitted.
+The first launch seeds an admin account only if `admin@ecomflow.com` does not already exist. Set `ADMIN_PASSWORD` before that first launch; the password is salted and hashed before it reaches the repository/database. EcomFlow does not ship a default plaintext admin password.
 
 | Role | Email | Password |
 |------|-------|----------|
-| Admin | `admin@ecomflow.com` | *(demo password — set locally)* |
+| Admin | `admin@ecomflow.com` | Value supplied through `ADMIN_PASSWORD` when the account is first created |
 
 There is **no pre-seeded demo Customer account** — register a new Customer from the Landing page's Sign Up flow to test the customer-facing features. (This is deliberate: it keeps the Admin's Customers list meaningfully empty on first run, so adding/deleting accounts is easy to demonstrate.)
 
@@ -732,13 +785,13 @@ The demo catalog spans roughly 16–20 products across multiple categories, each
 | Clothing | T-Shirt, Jeans, Jacket, Sneakers, Hoodie, Sunglasses |
 | Grocery | Rice, Milk, Coffee, Honey, Pasta, Olive Oil |
 
-*(Exact catalog may include a couple of additional items beyond this list — check `DataStore`'s seed data for the authoritative current set.)*
+The authoritative, idempotent demo seed is in `MainApp.seedInitialData()`.
 
 ---
 
 ## 📸 Screenshots
 
-Screenshots are generated automatically with `src/com/ecomflow/CaptureScreenshots.java`, a standalone dev utility that launches each screen headlessly and saves a PNG to `resources/images/screenshots/`. See that file's own header comment for its separate compile/run commands (it needs the `javafx.swing` module, unlike the main app).
+Screenshots are generated with `src/com/ecomflow/CaptureScreenshots.java`, a standalone JavaFX utility that saves PNGs to `resources/images/screenshots/`. It connects to the configured PostgreSQL database and writes demo customer/order data; use a disposable database when running it. It requires the `javafx.swing` module.
 
 After running it, embed the results here, e.g.:
 
@@ -755,15 +808,28 @@ After running it, embed the results here, e.g.:
 
 ---
 
-## 🧪 Testing
+## 🧪 Manual Verification Checklist
 
-Version 1 of EcomFlow relies on **manual, GUI-driven testing**:
+Run these checks against a disposable PostgreSQL database. Record stock values and order IDs before each checkout/cancellation.
 
-- Each service (`AuthenticationService`, `CartService`, `OrderService`, etc.) is exercised through the JavaFX screens, covering both valid and invalid inputs.
-- Validation rules (e.g., empty cart checkout, negative stock, insufficient stock, invalid login) are manually verified against the [Validation Rules](#validation-rules) below.
-- Edge cases such as cancelling a delivered order or applying an invalid discount are tested to confirm the correct custom exception is thrown and handled gracefully.
+- [ ] Register a customer with valid details; verify the customer appears after navigating away and returning.
+- [ ] Log in with the correct password; verify an incorrect password is rejected without exposing the password in an error or log.
+- [ ] Browse the catalog; search by a partial product name; filter by category; clear each filter and confirm the complete catalog returns.
+- [ ] Add multiple products to the cart; increase/decrease quantities; remove a product; verify the displayed subtotal updates.
+- [ ] Place separate checkouts using each payment option: UPI, Credit/Debit Card, and Cash on Delivery (COD).
+- [ ] Apply each coupon on a separate checkout: `SAVE10` (10%), `SAVE20` (20%), `FLAT50` (₹50), and `FLAT100` (₹100). Verify the displayed discount and payable total; flat coupons must not make the payable total negative.
+- [ ] Submit an invalid coupon and verify it is rejected; also test checkout without a coupon.
+- [ ] Open order history and verify each placed order, its item snapshots, total, and status are present after navigating away or restarting.
+- [ ] Record stock, place an order, cancel it, and verify stock is restored exactly once. Try cancelling it a second time and confirm stock is not restored again.
+- [ ] Try to change a cancelled order back to another status; verify the action is blocked and its status remains `CANCELLED`.
+- [ ] As admin, add a product and verify it appears in the catalog; delete it and verify it disappears.
+- [ ] **Product edit:** the service/repository update API exists, but there is currently no product-edit action in the admin GUI. This GUI test is blocked until that action is added.
+- [ ] Restock a product and verify its stock count updates in the inventory view and after reopening the view.
+- [ ] Advance a non-cancelled order through valid statuses; verify the new status persists after reopening the orders view.
+- [ ] Delete a customer who has orders. Verify the customer is removed but the order rows and item snapshots remain visible to the admin (with no live customer attached).
+- [ ] Restart the application. Verify users, products, categories, orders, stock, and statuses persist and startup seeding creates no duplicates.
 
-> Automated unit testing (e.g., JUnit) is noted as a future enhancement.
+The payment implementations are local demo strategies; no real payment gateway is contacted.
 
 ### Validation Rules
 
@@ -792,9 +858,10 @@ Custom exceptions are used to represent domain-specific failure cases, handled u
 
 ## 🔮 Future Enhancements
 
-The following are **not implemented in Version 1** and are listed purely as potential future directions:
+Potential future directions:
 
-- Persistent database storage (PostgreSQL / MySQL) via JDBC
+- Schema migration tooling and automated PostgreSQL integration tests
+- Admin GUI product editing
 - REST API layer using Spring Boot
 - Web frontend (e.g., React)
 - JWT-based authentication
@@ -805,7 +872,6 @@ The following are **not implemented in Version 1** and are listed purely as pote
 - Cloud deployment
 - Docker containerization
 - Admin analytics dashboard
-- Persistent user accounts across sessions
 
 ---
 
@@ -824,7 +890,7 @@ By completing EcomFlow, this project demonstrates practical understanding of:
 - Access modifiers for controlling visibility and encapsulation boundaries
 - Static members for shared, class-level state
 - Exception handling for robust, predictable failure modes
-- Java Collections (`ArrayList`, `HashMap`, `HashSet`) for in-memory data management
+- Java Collections (`ArrayList`, `HashMap`, `HashSet`) for in-memory carts, strategy registries, and alternate repository implementations
 - Modular, layered software architecture
 
 ---
@@ -842,7 +908,7 @@ By completing EcomFlow, this project demonstrates practical understanding of:
 | Constructor Overloading | `Product` and subclass constructors |
 | Method Overloading | Service-layer utility methods with varying parameters |
 | Method Overriding | `displayDetails()`, `calculateDiscount()`, `pay()`, role-specific `User` methods |
-| Static Members | Application name constant, `userCount`, `productCount`, `orderCount` |
+| Static Members | Fixed configuration constants; persisted entity IDs are assigned by PostgreSQL |
 | Access Modifiers | `private`, `protected`, `public`, default — across models and services |
 | `this` Keyword | Constructor parameter disambiguation |
 | `super` Keyword | Subclass constructors calling parent (`User`, `Product`) constructors |

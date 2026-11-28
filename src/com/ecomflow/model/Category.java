@@ -1,14 +1,11 @@
 package com.ecomflow.model;
 
 public class Category {
-    private static int categoryCounter = 100;
-
     private int categoryId;
     private String name;
 
     public Category(String name) {
-        this.categoryId = ++categoryCounter;
-        setName(name);
+        this(0, name);
     }
 
     public Category(int categoryId, String name) {
@@ -18,6 +15,13 @@ public class Category {
 
     public int getCategoryId() {
         return categoryId;
+    }
+
+    public final void assignCategoryIdFromRepository(int categoryId) {
+        if (categoryId <= 0) {
+            throw new IllegalArgumentException("Category ID must be positive.");
+        }
+        this.categoryId = categoryId;
     }
 
     public String getName() {

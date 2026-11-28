@@ -298,7 +298,7 @@ public class AdminDashboardView {
         Label catLbl = new Label("Category *");
         catLbl.getStyleClass().add("label-field");
         ComboBox<Category> catCombo = new ComboBox<>();
-        catCombo.setItems(FXCollections.observableArrayList(app.getDataStore().getAllCategories()));
+        catCombo.setItems(FXCollections.observableArrayList(app.getCategoryRepository().getAllCategories()));
         if (!catCombo.getItems().isEmpty()) catCombo.setValue(catCombo.getItems().get(0));
         catCombo.setMaxWidth(Double.MAX_VALUE);
 
@@ -520,7 +520,8 @@ public class AdminDashboardView {
                     minus1.setOnAction(e -> {
                         try {
                             app.getInventoryService().removeStock(p.getProductId(), 1);
-                            invTable.refresh();
+                            invTable.setItems(FXCollections.observableArrayList(
+                                    app.getProductService().getAllProducts()));
                         } catch (Exception ex) {
                             GuiUtils.showError(ex.getMessage());
                         }
@@ -531,7 +532,8 @@ public class AdminDashboardView {
                     plus1.setOnAction(e -> {
                         try {
                             app.getInventoryService().addStock(p.getProductId(), 1);
-                            invTable.refresh();
+                            invTable.setItems(FXCollections.observableArrayList(
+                                    app.getProductService().getAllProducts()));
                         } catch (Exception ex) {
                             GuiUtils.showError(ex.getMessage());
                         }
@@ -542,7 +544,8 @@ public class AdminDashboardView {
                     plus10.setOnAction(e -> {
                         try {
                             app.getInventoryService().addStock(p.getProductId(), 10);
-                            invTable.refresh();
+                            invTable.setItems(FXCollections.observableArrayList(
+                                    app.getProductService().getAllProducts()));
                             GuiUtils.showInfo("Restocked", "Added +10 units to '" + p.getName() + "'.");
                         } catch (Exception ex) {
                             GuiUtils.showError(ex.getMessage());
@@ -646,7 +649,8 @@ public class AdminDashboardView {
                     if (order != null && newStatus != null && newStatus != order.getStatus()) {
                         try {
                             app.getAdminService().updateOrderStatus(order.getOrderId(), newStatus);
-                            ordersTable.refresh();
+                            ordersTable.setItems(FXCollections.observableArrayList(
+                                    app.getAdminService().listAllOrders()));
                             GuiUtils.showInfo("Status Updated", "Order #" + order.getOrderId() + " transitioned to " + newStatus);
                         } catch (Exception ex) {
                             GuiUtils.showError("Status Update Error", ex.getMessage());
@@ -718,7 +722,7 @@ public class AdminDashboardView {
         TableColumn<Customer, Number> ordersCol = new TableColumn<>("Orders");
         ordersCol.setPrefWidth(70);
         ordersCol.setCellValueFactory(cellData -> new SimpleIntegerProperty(
-                cellData.getValue().getOrderHistory() != null ? cellData.getValue().getOrderHistory().size() : 0));
+                app.getCustomerService().getOrderHistory(cellData.getValue()).size()));
 
         // Delete action column — with confirmation dialog
         TableColumn<Customer, Customer> deleteCol = new TableColumn<>("Action");

@@ -23,7 +23,7 @@ public class OrderItem {
         }
         this.productId = product.getProductId();
         this.productName = product.getName();
-        this.priceAtOrderTime = product.getPrice();
+        this.priceAtOrderTime = product.getEffectivePrice();
         setQuantity(quantity);
     }
 
@@ -56,7 +56,7 @@ public class OrderItem {
 
     @Override
     public String toString() {
-        return String.format("%s (ID: %d) x %d @ $%.2f = $%.2f",
+        return String.format("%s (ID: %d) x %d @ ₹%.2f = ₹%.2f",
                 productName, productId, quantity, priceAtOrderTime, getSubtotal());
     }
 }

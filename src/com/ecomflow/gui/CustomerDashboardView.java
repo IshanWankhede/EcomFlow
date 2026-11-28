@@ -241,7 +241,7 @@ public class CustomerDashboardView {
         // Category Filter
         ComboBox<String> categoryFilter = new ComboBox<>();
         categoryFilter.getItems().add("All Categories");
-        for (Category cat : app.getDataStore().getAllCategories()) {
+        for (Category cat : app.getCategoryRepository().getAllCategories()) {
             categoryFilter.getItems().add(cat.getName());
         }
         categoryFilter.setValue("All Categories");
@@ -1038,7 +1038,6 @@ public class CustomerDashboardView {
         saveBtn.getStyleClass().add("btn-primary");
         GuiUtils.attachHoverScale(saveBtn);
         saveBtn.setOnAction(e -> {
-            customer.setPhone(phoneField.getText());
             Address newAddr = new Address(
                     streetField.getText(),
                     cityField.getText(),
@@ -1046,8 +1045,12 @@ public class CustomerDashboardView {
                     pinField.getText(),
                     countryField.getText()
             );
-            app.getCustomerService().updateAddress(customer, newAddr);
-            GuiUtils.showInfo("Profile Updated", "Your profile details have been successfully updated.");
+            try {
+                app.getCustomerService().updateProfile(customer, phoneField.getText(), newAddr);
+                GuiUtils.showInfo("Profile Updated", "Your profile details have been successfully updated.");
+            } catch (RuntimeException ex) {
+                GuiUtils.showError("Profile Update Error", ex.getMessage());
+            }
         });
 
         card.getChildren().addAll(

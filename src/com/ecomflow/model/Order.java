@@ -8,8 +8,6 @@ import java.util.List;
 import com.ecomflow.enums.OrderStatus;
 
 public class Order {
-    private static int orderCounter = 7000;
-
     private int orderId;
     private Customer customer;
     private List<OrderItem> items;
@@ -18,7 +16,7 @@ public class Order {
     private LocalDateTime placedAt;
 
     public Order(Customer customer, List<OrderItem> items) {
-        this.orderId = ++orderCounter;
+        this.orderId = 0;
         this.customer = customer;
         this.items = (items != null) ? new ArrayList<>(items) : new ArrayList<>();
         this.total = calculateTotal();
@@ -68,6 +66,14 @@ public class Order {
         return orderId;
     }
 
+    // Repository-assigned identity allows the order and item rows to share the generated key.
+    public final void assignOrderIdFromRepository(int orderId) {
+        if (orderId <= 0) {
+            throw new IllegalArgumentException("Order ID must be positive.");
+        }
+        this.orderId = orderId;
+    }
+
     public Customer getCustomer() {
         return customer;
     }
@@ -96,7 +102,4 @@ public class Order {
         return placedAt;
     }
 
-    public static int getOrderCounter() {
-        return orderCounter;
-    }
 }

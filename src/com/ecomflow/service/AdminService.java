@@ -10,29 +10,40 @@ import com.ecomflow.model.Customer;
 import com.ecomflow.model.Order;
 import com.ecomflow.model.Product;
 import com.ecomflow.model.User;
-import com.ecomflow.repository.DataStore;
+import com.ecomflow.repository.OrderRepository;
+import com.ecomflow.repository.ProductRepository;
+import com.ecomflow.repository.UserRepository;
 
 public class AdminService {
-    private final DataStore dataStore;
+    private final UserRepository userRepository;
+    private final ProductRepository productRepository;
+    private final OrderRepository orderRepository;
     private final OrderService orderService;
     private final InventoryService inventoryService;
 
-    public AdminService(DataStore dataStore, OrderService orderService, InventoryService inventoryService) {
-        if (dataStore == null || orderService == null || inventoryService == null) {
+    public AdminService(UserRepository userRepository,
+                        ProductRepository productRepository,
+                        OrderRepository orderRepository,
+                        OrderService orderService,
+                        InventoryService inventoryService) {
+        if (userRepository == null || productRepository == null || orderRepository == null ||
+            orderService == null || inventoryService == null) {
             throw new IllegalArgumentException("Dependencies for AdminService cannot be null.");
         }
-        this.dataStore = dataStore;
+        this.userRepository = userRepository;
+        this.productRepository = productRepository;
+        this.orderRepository = orderRepository;
         this.orderService = orderService;
         this.inventoryService = inventoryService;
     }
 
     public List<Order> listAllOrders() {
-        return dataStore.getAllOrders();
+        return orderRepository.getAllOrders();
     }
 
     public List<Customer> listAllCustomers() {
         List<Customer> customers = new ArrayList<>();
-        for (User user : dataStore.getAllUsers()) {
+        for (User user : userRepository.getAllUsers()) {
             if (user instanceof Customer customer) {
                 customers.add(customer);
             }
@@ -41,7 +52,7 @@ public class AdminService {
     }
 
     public List<Product> listAllProducts() {
-        return dataStore.getAllProducts();
+        return productRepository.getAllProducts();
     }
 
     public void updateOrderStatus(int orderId, OrderStatus status) {
@@ -56,9 +67,8 @@ public class AdminService {
      * Removes a customer account from the system.
      *
      * <p>Order history is intentionally PRESERVED: all orders placed by this customer
-     * remain in DataStore so the admin's order records stay complete. Only the
-     * Customer/User account entry itself is deleted (removed from usersByEmail and
-     * the usedEmails set in DataStore).</p>
+     * remain in the order repository so the admin's records stay complete. Only the
+     * Customer/User account entry itself is deleted.</p>
      *
      * @param email the email address of the customer to delete
      * @throws CustomerNotFoundException if no customer with that email exists,
@@ -68,7 +78,7 @@ public class AdminService {
         if (email == null || email.trim().isEmpty()) {
             throw new CustomerNotFoundException("Cannot delete customer: email must not be blank.");
         }
-        User user = dataStore.getUserByEmail(email.trim());
+        User user = userRepository.getUserByEmail(email.trim());
         if (user == null) {
             throw new CustomerNotFoundException(
                     "Cannot delete account: no user found with email '" + email + "'.");
@@ -77,6 +87,6 @@ public class AdminService {
             throw new CustomerNotFoundException(
                     "Cannot delete account with email '" + email + "': target is not a Customer account.");
         }
-        dataStore.removeUser(email.trim());
+        userRepository.removeUser(email.trim());
     }
 }

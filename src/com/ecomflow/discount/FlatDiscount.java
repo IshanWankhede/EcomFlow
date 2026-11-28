@@ -31,6 +31,6 @@ public class FlatDiscount implements Discountable {
 
     @Override
     public String toString() {
-        return String.format("Flat $%.2f Off", flatAmount);
+        return String.format("Flat ₹%.2f Off", flatAmount);
     }
 }

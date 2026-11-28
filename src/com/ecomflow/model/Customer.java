@@ -9,7 +9,11 @@ public class Customer extends User {
     private List<Order> orderHistory;
 
     public Customer(String name, String email, String password, String phone, Address address) {
-        super(name, email, password, phone);
+        this(0, name, email, password, phone, address);
+    }
+
+    public Customer(int userId, String name, String email, String password, String phone, Address address) {
+        super(userId, name, email, password, phone);
         this.address = address;
         this.cart = new Cart(this);
         this.orderHistory = new ArrayList<>();

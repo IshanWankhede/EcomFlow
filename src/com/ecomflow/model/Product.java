@@ -1,8 +1,6 @@
 package com.ecomflow.model;
 
 public abstract class Product {
-    private static int productCounter = 5000;
-
     private int productId;
     private String name;
     private double price;
@@ -11,11 +9,7 @@ public abstract class Product {
     private String imageUrl;
 
     public Product(String name, double price, int stock, Category category) {
-        this.productId = ++productCounter;
-        setName(name);
-        setPrice(price);
-        setStock(stock);
-        setCategory(category);
+        this(0, name, price, stock, category);
     }
 
     public Product(String name, double price, int stock, Category category, String imageUrl) {
@@ -71,6 +65,14 @@ public abstract class Product {
         return productId;
     }
 
+    // Repository-assigned identity lets JDBC use generated keys without exposing a general ID setter.
+    public final void assignProductIdFromRepository(int productId) {
+        if (productId <= 0) {
+            throw new IllegalArgumentException("Product ID must be positive.");
+        }
+        this.productId = productId;
+    }
+
     public String getName() {
         return name;
     }
@@ -120,7 +122,4 @@ public abstract class Product {
         this.imageUrl = (imageUrl != null) ? imageUrl.trim() : null;
     }
 
-    public static int getProductCounter() {
-        return productCounter;
-    }
 }

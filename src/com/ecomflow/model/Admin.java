@@ -6,6 +6,10 @@ public class Admin extends User {
         super(name, email, password, phone);
     }
 
+    public Admin(int userId, String name, String email, String password, String phone) {
+        super(userId, name, email, password, phone);
+    }
+
     @Override
     public void displayProfile() {
         System.out.println("================= [ADMIN PROFILE] ==================");

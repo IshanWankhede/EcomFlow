@@ -12,12 +12,9 @@ public class CartItem {
         setQuantity(quantity);
     }
 
-    /**
-     * Calculates the subtotal dynamically based on the live product price.
-     * Any price updates on the Product object are reflected immediately.
-     */
+    /** Calculates a live subtotal using the product subtype's effective price. */
     public double getSubtotal() {
-        return product.getPrice() * quantity;
+        return product.getEffectivePrice() * quantity;
     }
 
     public Product getProduct() {
@@ -44,6 +41,6 @@ public class CartItem {
 
     @Override
     public String toString() {
-        return String.format("%s x %d = $%.2f", product.getName(), quantity, getSubtotal());
+        return String.format("%s x %d = ₹%.2f", product.getName(), quantity, getSubtotal());
     }
 }

@@ -1,22 +1,24 @@
 /**
  * Screenshot capture utility.
  *
- * NOTE: This class requires the 'javafx.swing' module in addition to 'javafx.controls'.
- * Compile and run it SEPARATELY using:
+ * NOTE: This utility requires the 'javafx.swing' module and a configured PostgreSQL
+ * database. It inserts demo customer/order data, so use a disposable database.
+ * Compile and run it after compiling the application:
  *
- *   javac --module-path lib\javafx-sdk-21.0.12\lib --add-modules javafx.controls,javafx.swing
- *         -cp out -d out src\com\ecomflow\CaptureScreenshots.java
+ *   javac --module-path lib\javafx-sdk-21.0.12\lib --add-modules javafx.controls,javafx.fxml,javafx.swing
+ *         -cp "out;lib\postgresql-42.7.15.jar" -d out src\com\ecomflow\CaptureScreenshots.java
  *
- *   java  --module-path lib\javafx-sdk-21.0.12\lib --add-modules javafx.controls,javafx.swing
- *         -cp "out;resources" com.ecomflow.CaptureScreenshots
+ *   java --module-path lib\javafx-sdk-21.0.12\lib --add-modules javafx.controls,javafx.fxml,javafx.swing
+ *        -cp "out;resources;lib\postgresql-42.7.15.jar" com.ecomflow.CaptureScreenshots
  *
- * The main application (Main.java) does NOT depend on javafx.swing and should be
- * compiled/run with --add-modules javafx.controls only.
+ * The application source also includes this utility, so a full javac build includes
+ * javafx.swing in its module list.
  */
 package com.ecomflow;
 
 import java.io.File;
 import java.util.List;
+import java.util.UUID;
 import javax.imageio.ImageIO;
 
 import com.ecomflow.gui.AdminDashboardView;
@@ -63,10 +65,12 @@ public class CaptureScreenshots extends Application {
     }
 
     private void captureAll() {
+        String uniqueSuffix = UUID.randomUUID().toString();
         Customer sampleCustomer = app.getAuthService().registerCustomer(
-                "xyz", "xyz@gmail.com", "xyz", "0000000000",
+                "Screenshot Customer", "screenshot-" + uniqueSuffix + "@example.test",
+                uniqueSuffix, "0000000000",
                 new Address("123 xyz street", "xyz city", "xyz state", "00000", "India"));
-        Admin sampleAdmin = (Admin) app.getDataStore().getUserByEmail("admin@ecomflow.com");
+        Admin sampleAdmin = (Admin) app.getUserRepository().getUserByEmail("admin@ecomflow.com");
         List<Product> products = app.getProductService().getAllProducts();
         if (products.size() < 2) {
             throw new IllegalStateException("At least two catalog products are required to capture screenshots.");

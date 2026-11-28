@@ -181,14 +181,14 @@ public class LoginView {
         demoBox.setAlignment(Pos.CENTER);
         demoBox.setPadding(new Insets(6, 0, 0, 0));
 
-        Label demoLabel = new Label("Quick sign-in for testing:");
+        Label demoLabel = new Label("Admin password is configured locally with ADMIN_PASSWORD.");
         demoLabel.setStyle("-fx-text-fill: #6B7280; -fx-font-size: 12px;");
 
-        Button fillAdmin = new Button("Admin Demo Account");
+        Button fillAdmin = new Button("Fill Admin Email");
         fillAdmin.getStyleClass().add("auth-demo-btn");
         fillAdmin.setOnAction(e -> {
             emailField.setText("admin@ecomflow.com");
-            passField.setText("adminPass");
+            passField.clear();
             emailErr.setVisible(false);
             passErr.setVisible(false);
         });

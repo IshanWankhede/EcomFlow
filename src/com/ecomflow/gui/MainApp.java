@@ -10,6 +10,7 @@ import com.ecomflow.model.Electronics;
 import com.ecomflow.model.Grocery;
 import com.ecomflow.model.User;
 import com.ecomflow.repository.DataStore;
+import com.ecomflow.repository.DbInitializer;
 import com.ecomflow.service.AdminService;
 import com.ecomflow.service.AuthenticationService;
 import com.ecomflow.service.CartService;
@@ -49,6 +50,8 @@ public class MainApp extends Application {
 
     @Override
     public void init() {
+        DbInitializer.init();
+
         this.dataStore = new DataStore();
         this.authService = new AuthenticationService(dataStore);
         this.productService = new ProductService(dataStore);

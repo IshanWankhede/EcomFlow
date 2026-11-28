@@ -36,7 +36,7 @@ The system is intentionally built using **layered architecture** and **classic O
 
 ## ✨ Features
 
-> The JavaFX application persists users, catalog data, orders, and inventory in PostgreSQL. Shopping carts and checkout strategies remain in memory.
+> The JavaFX application persists users, catalog data, orders, payments, inventory, and each customer's cart in PostgreSQL. Cart objects remain in memory as the active working copy and are synchronized through JDBC repositories.
 
 ### Customer Features
 - Register and log in
@@ -45,12 +45,17 @@ The system is intentionally built using **layered architecture** and **classic O
 - Filter products by category
 - View detailed product information
 - Add / remove items from cart, update quantities
+- Keep cart items across sign-out and application restarts
 - View cart with live subtotal and total
 - Apply a discount/coupon at checkout
-- Select a payment method (UPI, Card, Cash on Delivery)
+- Choose Razorpay online payment (UPI, cards, and netbanking) or Cash on Delivery
+- Use a saved shipping address or enter a different one; optionally save it to the profile
+- View an invoice containing the shipping address captured for that order
 - Place an order and receive a generated invoice
 - View order history and track order status
 - Log out
+
+Razorpay uses Payment Links in **test mode**. The app verifies the link status and paid amount before placing an online order. If Razorpay keys are absent or link creation fails, checkout uses the simulated demo UPI strategy instead.
 
 ### Admin Features
 - Log in
@@ -87,10 +92,10 @@ flowchart TD
     SVC --> MODEL["model package<br/>Entity Classes"]
     SVC --> RI["repository interfaces"]
     RI --> JDBC["Jdbc*Repository"]
-    RI --> MEM["InMemory*Repository (retained)"]
+    RI --> MEM["In-memory user / product / category / order repositories"]
     JDBC --> DB[("PostgreSQL")]
     SVC --> IFACE["interfaces package<br/>Payment / Discountable"]
-    IFACE --> PAY["payment package<br/>UPIPayment / CardPayment / CashOnDelivery"]
+    IFACE --> PAY["payment package<br/>UPIPayment / CardPayment / COD / Razorpay"]
     IFACE --> DISC["discount package<br/>PercentageDiscount / FlatDiscount / NoDiscount"]
     MODEL --> ENUMS["enums package<br/>OrderStatus / PaymentStatus"]
 ```
@@ -102,14 +107,20 @@ flowchart TD
 | `gui` | JavaFX views/controllers and user interaction (calls services only, no business logic) |
 | `service` | Business logic — validation, orchestration, workflows |
 | `model` | Core entity classes (data + entity-level behavior) |
-| `repository` | Repository interfaces and JDBC implementations; optional in-memory implementations remain available |
+| `repository` | Repository interfaces and JDBC implementations; in-memory user, product, category, and order implementations are also retained |
 | `interfaces` | Contracts implemented by payment and discount strategies |
 | `payment` / `discount` | Concrete strategy implementations |
 | `enums` | Fixed sets of constants (order status, payment status) |
 
 ### Repository pattern
 
-Services depend on `UserRepository`, `ProductRepository`, `CategoryRepository`, and `OrderRepository` interfaces rather than on JDBC classes. `MainApp` wires the `Jdbc*Repository` implementations for normal application use; the retained `InMemory*Repository` implementations provide an alternate implementation for isolated tests. This is the Repository pattern: persistence details stay behind an interface, so a service can use a different storage implementation without changing its business rules. JDBC-generated database IDs are assigned by the repositories.
+Services depend on repository interfaces—including `UserRepository`, `ProductRepository`, `CategoryRepository`, `OrderRepository`, `PaymentRepository`, and `CartRepository`—rather than on JDBC classes. `MainApp` wires JDBC implementations for normal application use. The Repository pattern keeps persistence details behind an interface; JDBC-generated database IDs are assigned by repositories.
+
+`CartService` keeps the customer's `Cart` as a working copy and persists every add, update, removal, and clear operation through `CartRepository`. On customer load, it resolves saved product IDs through `ProductRepository`, removes missing or out-of-stock products, clamps quantities to available stock, and reports adjustments once. Cart rows are isolated by user and cascade-delete with their customer or product.
+
+Checkout stores a shipping-address snapshot with each order, independent of later profile edits. Saving a new address to the profile is opt-in. Razorpay checkout reserves stock and writes its pending order/payment atomically, releases the database connection before calling Razorpay, and only places the order after verifying the paid status and amount. Cancellation restores stock transactionally; a cancelled or failed attempt leaves the cart intact. Startup performs best-effort cleanup of stale pending Razorpay attempts.
+
+All displayed prices and invoices use Indian rupees (₹). Orders created before shipping-address snapshots were added may have no saved address; their invoices show that the address is unavailable rather than substituting the customer's current profile address.
 
 ### High-Level Class Relationships
 
@@ -218,13 +229,17 @@ classDiagram
 
     class Payment {
         <<interface>>
-        +pay()
+        +pay() PaymentResult
         +refund()
     }
 
     class UPIPayment
     class CardPayment
     class CashOnDelivery
+    class RazorpayPayment
+    class PaymentResult
+    class PaymentRecord
+    class RazorpayClient
 
     class Discountable {
         <<interface>>
@@ -249,6 +264,10 @@ classDiagram
     Payment <|.. UPIPayment
     Payment <|.. CardPayment
     Payment <|.. CashOnDelivery
+    Payment <|.. RazorpayPayment
+    RazorpayPayment --> RazorpayClient
+    RazorpayPayment --> PaymentResult
+    Order --> PaymentRecord
     Discountable <|.. PercentageDiscount
     Discountable <|.. FlatDiscount
     Discountable <|.. NoDiscount
@@ -262,10 +281,12 @@ classDiagram
 EcomFlow/
 ├── lib/
 │   ├── javafx-sdk-21.0.12/            # JavaFX SDK
-│   └── postgresql-42.7.15.jar         # PostgreSQL JDBC driver
+│   ├── postgresql-42.7.15.jar         # PostgreSQL JDBC driver
+│   ├── gson-2.11.0.jar                # Razorpay JSON parsing
+│   └── core-3.5.3.jar                 # ZXing QR encoder (core only; no javase/AWT)
 │
 ├── sql/
-│   └── schema.sql                    # Idempotent PostgreSQL table definitions
+│   └── schema.sql                    # Idempotent PostgreSQL tables and additive columns
 ├── resources/                        # Everything the GUI loads at runtime (not compiled)
 │   ├── css/
 │   │   └── styles.css                # Single stylesheet for the whole app (dark theme for Landing/Auth, light theme for Dashboards)
@@ -303,6 +324,7 @@ EcomFlow/
 │           │   ├── Category.java
 │           │   ├── Cart.java
 │           │   ├── CartItem.java
+│           │   ├── PaymentRecord.java
 │           │   ├── Order.java
 │           │   ├── OrderItem.java
 │           │   ├── Address.java
@@ -312,10 +334,16 @@ EcomFlow/
 │           │   ├── Payment.java
 │           │   └── Discountable.java
 │           │
-│           ├── payment/                      # Payment strategy implementations
+│           ├── payment/                      # Payment strategies and Razorpay test tools
 │           │   ├── UPIPayment.java
 │           │   ├── CardPayment.java
-│           │   └── CashOnDelivery.java
+│           │   ├── CashOnDelivery.java
+│           │   ├── RazorpayClient.java        # Razorpay Payment Links API client
+│           │   ├── RazorpayPayment.java
+│           │   ├── PaymentResult.java
+│           │   ├── PendingPayment.java
+│           │   ├── RazorpaySmokeTest.java
+│           │   └── RazorpayFlowTest.java
 │           │
 │           ├── discount/                     # Discount strategy implementations
 │           │   ├── PercentageDiscount.java
@@ -336,13 +364,14 @@ EcomFlow/
 │           ├── repository/                   # Repository interfaces and implementations
 │           │   ├── *Repository.java           # Repository contracts
 │           │   ├── Jdbc*Repository.java       # PostgreSQL/JDBC implementations
-│           │   ├── InMemory*Repository.java   # Optional in-memory implementations
+│           │   ├── InMemory*Repository.java   # In-memory user/product/category/order implementations
 │           │   ├── DBConnection.java
 │           │   └── DbInitializer.java
 │           ├── security/
 │           │   └── PasswordUtil.java          # Salted password hashing/verification
 │           ├── exceptions/
-│           │   └── DataAccessException.java
+│           │   ├── DataAccessException.java
+│           │   └── PaymentGatewayException.java
 │           │
 │           ├── enums/                        # Fixed constant sets
 │           │   ├── OrderStatus.java
@@ -356,6 +385,7 @@ EcomFlow/
 │               ├── RegisterView.java         # dark split-panel layout
 │               ├── CustomerDashboardView.java  # light theme
 │               ├── AdminDashboardView.java   # light theme
+│               ├── RazorpayCheckoutDialog.java # QR payment link, polling, countdown and cancellation
 │               ├── ProductCard.java          # reusable image + details card component, with hover scale/shadow animation
 │               └── GuiUtils.java             # shared alert/dialog/image-loading helpers
 │
@@ -501,13 +531,16 @@ flowchart TD
     E --> F[View Cart]
     F --> G[Checkout]
     G --> H[Apply Discount]
-    H --> I[Select Address]
-    I --> J[Select Payment Method]
-    J --> K[Process Payment]
-    K --> L[Create Order]
-    L --> M[Update Inventory]
-    M --> N[Generate Invoice]
-    N --> O[Display Order Confirmation]
+    H --> I[Choose Saved or New Address]
+    I --> J{Payment Method}
+    J -->|Razorpay| K[Reserve Stock and Create Pending Order]
+    K --> L[Create Payment Link and Show QR]
+    L --> M[Verify Paid Status and Amount]
+    M -->|Paid| N[Place Order and Clear Cart]
+    J -->|Cash on Delivery| O[Place COD Order]
+    O --> P[Update Inventory and Clear Cart]
+    N --> Q[Generate Invoice]
+    P --> Q
 ```
 
 ### Admin Flow
@@ -530,11 +563,12 @@ flowchart TD
 | Language | Java |
 | Version | Java 17+ (recommended) |
 | Paradigm | Object-Oriented Programming |
-| Data Storage | PostgreSQL via plain JDBC; in-memory repositories retained as alternatives |
+| Data Storage | PostgreSQL via plain JDBC; carts and payments are persisted |
 | Interface | JavaFX GUI, styled with custom CSS |
 | Styling | JavaFX CSS (`resources/css/styles.css`) |
 | Build | Manual compilation via `javac`/`java` with the JavaFX SDK on the module path (no Maven/Gradle required) |
-| External Libraries | JavaFX SDK and PostgreSQL JDBC driver; no ORM or build framework |
+| External Libraries | JavaFX SDK, PostgreSQL JDBC driver, Gson, ZXing Core (QR generation); no ORM or build framework |
+| Online Payments | Razorpay Payment Links API using Java `HttpClient` (test mode only) |
 
 ---
 
@@ -553,7 +587,7 @@ flowchart TD
 - `this` and `super` keywords
 - Upcasting & Downcasting
 - Exception Handling (`try` / `catch` / `finally` / `throw` / `throws`, custom exceptions)
-- Java Collections Framework (`ArrayList`, `HashMap`, `HashSet`) for carts, strategy registries, and the retained in-memory repositories
+- Java Collections Framework (`ArrayList`, `HashMap`, `HashSet`) for the active in-memory cart working copy, strategy registries, and retained in-memory repositories
 - Enums (`OrderStatus`, `PaymentStatus`)
 
 ---
@@ -697,14 +731,14 @@ JavaFX classes live on the **module path**, not the regular classpath, so both `
 ```powershell
 $sources = Get-ChildItem -Path src -Recurse -Filter *.java | ForEach-Object { $_.FullName }
 New-Item -ItemType Directory -Force -Path out | Out-Null
-javac --module-path "lib\javafx-sdk-21.0.12\lib" --add-modules javafx.controls,javafx.fxml,javafx.swing -cp "lib\postgresql-42.7.15.jar" -d out $sources
+javac --module-path "lib\javafx-sdk-21.0.12\lib" --add-modules javafx.controls,javafx.fxml,javafx.swing -cp "lib\*" -d out $sources
 ```
 
 **Linux / macOS**
 
 ```bash
 mkdir -p out
-find src -type f -name '*.java' -print0 | xargs -0 javac --module-path lib/javafx-sdk-21.0.12/lib --add-modules javafx.controls,javafx.fxml,javafx.swing -cp lib/postgresql-42.7.15.jar -d out
+find src -type f -name '*.java' -print0 | xargs -0 javac --module-path lib/javafx-sdk-21.0.12/lib --add-modules javafx.controls,javafx.fxml,javafx.swing -cp 'lib/*' -d out
 ```
 
 ### 6. Run the application
@@ -714,13 +748,13 @@ Run from the project root so `sql/schema.sql` and the `resources/` directory can
 **Windows PowerShell**
 
 ```powershell
-java --module-path "lib\javafx-sdk-21.0.12\lib" --add-modules javafx.controls,javafx.fxml,javafx.swing -cp "out;resources;lib\postgresql-42.7.15.jar" com.ecomflow.Main
+java --module-path "lib\javafx-sdk-21.0.12\lib" --add-modules javafx.controls,javafx.fxml,javafx.swing -cp "out;resources;lib\*" com.ecomflow.Main
 ```
 
 **Linux / macOS**
 
 ```bash
-java --module-path lib/javafx-sdk-21.0.12/lib --add-modules javafx.controls,javafx.fxml,javafx.swing -cp "out:resources:lib/postgresql-42.7.15.jar" com.ecomflow.Main
+java --module-path lib/javafx-sdk-21.0.12/lib --add-modules javafx.controls,javafx.fxml,javafx.swing -cp 'out:resources:lib/*' com.ecomflow.Main
 ```
 
 ### IDE setup (recommended over raw terminal commands)
@@ -740,8 +774,61 @@ Typing the module-path flags by hand every time gets old fast — most people co
 
 **VS Code**
 1. Install the **Extension Pack for Java** and the **JavaFX Support** extension.
-2. In `.vscode/settings.json`, add the JavaFX SDK's `lib` folder to `java.project.referencedLibraries`.
-3. In `.vscode/launch.json`, add `"vmArgs": "--module-path lib/javafx-sdk-21.0.12/lib --add-modules javafx.controls,javafx.fxml,javafx.swing"` to the launch configuration for `Main`.
+2. Ensure `.vscode/settings.json` includes `"java.project.referencedLibraries": ["lib/**/*.jar"]`; this makes the PostgreSQL, Gson, and ZXing Core jars available to VS Code.
+3. Configure the `Main` launch entry with JavaFX `vmArgs` and an `env` object as shown below. Keep real credentials local and never commit them.
+
+```json
+{
+  "mainClass": "com.ecomflow.Main",
+  "vmArgs": "--module-path lib/javafx-sdk-21.0.12/lib --add-modules javafx.controls,javafx.fxml,javafx.swing",
+  "env": {
+    "DB_URL": "jdbc:postgresql://localhost:5432/ecomflow",
+    "DB_USER": "postgres",
+    "DB_PASS": "<your-local-database-password>",
+    "ADMIN_PASSWORD": "<choose-an-initial-admin-password>",
+    "RAZORPAY_KEY_ID": "rzp_test_<your-test-key-id>",
+    "RAZORPAY_KEY_SECRET": "<your-test-key-secret>"
+  }
+}
+```
+
+`DB_URL` and `DB_USER` default to the local EcomFlow database and `postgres`; `DB_PASS` defaults to an empty password. `ADMIN_PASSWORD` is only used when the seeded admin is first created. Razorpay keys are optional; without them online checkout falls back to demo UPI.
+
+### Razorpay Test Mode Setup
+
+EcomFlow integrates Razorpay's **Payment Links API in test mode only**. It creates a standard payment link (not a Razorpay order, checkout.js flow, UPI deep link, or QR Codes API request). The modal renders the short URL as a QR code with ZXing Core and JavaFX; it also provides an external payment-page button and copy-link action.
+
+1. Create or use a Razorpay account with **test mode** enabled and obtain its test Key ID and Key Secret.
+2. Set `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in the local VS Code launch configuration's `env` object or in the environment used to launch the app. Do not put keys in Java source, screenshots, commits, or shared configuration.
+3. Start EcomFlow and choose **Pay online - Razorpay (UPI / Cards / Netbanking)** at checkout. The dialog checks status every four seconds on a background thread. An order is placed only after the API reports `paid` and the paid paise amount matches the order total.
+
+The Razorpay link expiry is 20 minutes because Razorpay requires at least 15 minutes. The in-app countdown is five minutes; when it expires, the customer cancels, or the dialog closes, the app requests link cancellation and releases reserved stock if cancellation is confirmed. A stale-payment cleanup also runs at startup for pending attempts older than 25 minutes. A payment reported after an order has already been cancelled is not marked as a placed order and is logged as requiring refund review.
+
+If either Razorpay environment variable is missing or link creation fails, checkout displays a notice and completes through the simulated demo UPI strategy using `demo@ecomflow`. A temporary polling/network failure is treated as pending and does not trigger the demo fallback. Cash on Delivery is also available.
+
+**Smoke test (creates, fetches, and cancels a ₹10 test link):**
+
+```powershell
+# Set these in the current terminal session; replace placeholders with test credentials.
+$env:RAZORPAY_KEY_ID = "rzp_test_<your-test-key-id>"
+$env:RAZORPAY_KEY_SECRET = "<your-test-key-secret>"
+
+java -cp "out;resources;lib\*" com.ecomflow.payment.RazorpaySmokeTest
+```
+
+**End-to-end flow test:** `RazorpayFlowTest` creates a uniquely named test customer, places one in-stock product in their cart, opens a payment link, polls for up to three minutes, then cancels if still pending. It does not automatically delete the test customer/order records. It requires the database environment variables, a database initialized with the EcomFlow schema, at least one product with stock, and Razorpay test credentials. Run only against a disposable database where creating test records is acceptable.
+
+```powershell
+$env:DB_URL = "jdbc:postgresql://localhost:5432/ecomflow"
+$env:DB_USER = "postgres"
+$env:DB_PASS = "<your-local-database-password>"
+$env:RAZORPAY_KEY_ID = "rzp_test_<your-test-key-id>"
+$env:RAZORPAY_KEY_SECRET = "<your-test-key-secret>"
+
+java -cp "out;resources;lib\*" com.ecomflow.payment.RazorpayFlowTest
+```
+
+Environment variables configured only in `.vscode/launch.json` are available to that VS Code launch, not to a separate PowerShell terminal. Use a Java launch configuration with the test class as `mainClass` to run a smoke/flow test from VS Code.
 
 ---
 
@@ -751,9 +838,10 @@ Typing the module-path flags by hand every time gets old fast — most people co
 1. On launch, you land on the **Landing Page** — click **Sign Up** to register a new account (there's no pre-seeded demo customer), or **Sign In** if you already have one.
 2. From the Customer Dashboard, browse or search products across the full catalog.
 3. Add desired products to your cart and adjust quantities.
-4. Proceed to **Checkout**, apply a discount code if available, choose a shipping address, and select a payment method.
-5. Confirm the order to receive a generated invoice and order confirmation.
-6. Visit **Order History** at any time to view past orders and track status.
+4. Proceed to **Checkout**, apply a discount code if available, choose the saved address or enter a different one, and optionally save it to your profile.
+5. Choose Razorpay for a test-mode online payment or Cash on Delivery. The online option is selected by default; if Razorpay is unavailable, the demo UPI fallback is used.
+6. Confirm the order to receive a generated invoice with the address snapshot for that order.
+7. Visit **Order History** at any time to view past orders and track status.
 
 ### As an Admin
 1. From the Landing Page, click **Sign In** and log in with the demo admin credentials above.
@@ -815,11 +903,18 @@ Run these checks against a disposable PostgreSQL database. Record stock values a
 - [ ] Register a customer with valid details; verify the customer appears after navigating away and returning.
 - [ ] Log in with the correct password; verify an incorrect password is rejected without exposing the password in an error or log.
 - [ ] Browse the catalog; search by a partial product name; filter by category; clear each filter and confirm the complete catalog returns.
-- [ ] Add multiple products to the cart; increase/decrease quantities; remove a product; verify the displayed subtotal updates.
-- [ ] Place separate checkouts using each payment option: UPI, Credit/Debit Card, and Cash on Delivery (COD).
+- [ ] Add multiple products to the cart; increase/decrease quantities; remove a product; verify the displayed subtotal updates and each change persists after sign-out/sign-in and app restart.
+- [ ] Log in as a second customer and verify their cart is separate from the first customer's cart.
+- [ ] Reduce a cart product's stock below its saved quantity, then log in: verify the quantity is clamped and a one-time notice appears. Set a saved product's stock to zero and verify the cart row is removed.
+- [ ] In checkout, verify the two options are Razorpay (selected by default) and Cash on Delivery. Verify a saved address starts selected/read-only, a different address enables editing, and profile saving is opt-in.
+- [ ] Complete a COD order and verify the order, payment record, stock change, and persisted cart clear.
+- [ ] With Razorpay test credentials, use the test payment page to complete an online checkout; verify the QR/link, status polling, verified order, payment record, stock reservation, and cart clear.
+- [ ] Cancel Razorpay checkout using the Cancel button, dialog X, and five-minute countdown. Verify the dialog closes, the link is cancelled, stock is restored once, and the persisted cart remains.
+- [ ] Test missing Razorpay keys and payment-link creation failure; verify the demo-payment notice and simulated UPI completion. Simulate a polling/network error and verify the payment remains pending rather than failing over.
+- [ ] Run `RazorpaySmokeTest` with test keys; confirm it prints a payment URL and create/fetch/cancel statuses. Run `RazorpayFlowTest` only against a disposable/test database.
 - [ ] Apply each coupon on a separate checkout: `SAVE10` (10%), `SAVE20` (20%), `FLAT50` (₹50), and `FLAT100` (₹100). Verify the displayed discount and payable total; flat coupons must not make the payable total negative.
 - [ ] Submit an invalid coupon and verify it is rejected; also test checkout without a coupon.
-- [ ] Open order history and verify each placed order, its item snapshots, total, and status are present after navigating away or restarting.
+- [ ] Open order history and verify each placed order, its item snapshots, shipping-address snapshot, total, and status are present after navigating away or restarting. Edit the customer's profile address and confirm old invoices still show their original address.
 - [ ] Record stock, place an order, cancel it, and verify stock is restored exactly once. Try cancelling it a second time and confirm stock is not restored again.
 - [ ] Try to change a cancelled order back to another status; verify the action is blocked and its status remains `CANCELLED`.
 - [ ] As admin, add a product and verify it appears in the catalog; delete it and verify it disappears.
@@ -828,8 +923,6 @@ Run these checks against a disposable PostgreSQL database. Record stock values a
 - [ ] Advance a non-cancelled order through valid statuses; verify the new status persists after reopening the orders view.
 - [ ] Delete a customer who has orders. Verify the customer is removed but the order rows and item snapshots remain visible to the admin (with no live customer attached).
 - [ ] Restart the application. Verify users, products, categories, orders, stock, and statuses persist and startup seeding creates no duplicates.
-
-The payment implementations are local demo strategies; no real payment gateway is contacted.
 
 ### Validation Rules
 
@@ -843,6 +936,8 @@ The payment implementations are local demo strategies; no real payment gateway i
 - Cannot cancel a delivered order.
 - Cannot apply an invalid discount code.
 - Pincode must pass basic format validation.
+- A Razorpay order is not marked placed until the payment link reports paid and its paid amount matches the order amount.
+- Persisted cart quantities are positive and are reconciled with current product stock when the customer is loaded.
 
 ### Exception Handling
 
@@ -865,7 +960,7 @@ Potential future directions:
 - REST API layer using Spring Boot
 - Web frontend (e.g., React)
 - JWT-based authentication
-- Real payment gateway integration
+- Razorpay production-mode credentials and deployment configuration
 - Email notifications
 - Product recommendation system
 - AI-powered shopping assistant / chatbot
@@ -890,7 +985,7 @@ By completing EcomFlow, this project demonstrates practical understanding of:
 - Access modifiers for controlling visibility and encapsulation boundaries
 - Static members for shared, class-level state
 - Exception handling for robust, predictable failure modes
-- Java Collections (`ArrayList`, `HashMap`, `HashSet`) for in-memory carts, strategy registries, and alternate repository implementations
+- Java Collections (`ArrayList`, `HashMap`, `HashSet`) for the active cart working copy, strategy registries, and alternate user/product/category/order repository implementations
 - Modular, layered software architecture
 
 ---
